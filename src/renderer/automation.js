@@ -110,10 +110,104 @@
     return { steps, cycles: cleanCycles };
   }
 
+  function generatePulseSteps({
+    waveform = 'ramp',
+    voltage = 1.0,
+    current = 1.5,
+    riseSec = 1.5,
+    fallSec = 1.5,
+    cycles = 0,
+    maxV = 36.0,
+    maxA = 8.2,
+    tickMs = 200
+  } = {}) {
+    const cleanWave = waveform === 'square' ? 'square' : 'ramp';
+    const rawV = Number(voltage);
+    const rawA = Number(current);
+    const rawRise = Number(riseSec);
+    const rawFall = Number(fallSec);
+    const rawCycles = Number(cycles);
+    const rawTick = Number(tickMs);
+
+    if (
+      !Number.isFinite(rawV) ||
+      !Number.isFinite(rawA) ||
+      rawV < 0 ||
+      rawA < 0 ||
+      (rawV <= 0 && rawA <= 0) ||
+      !Number.isFinite(rawRise) ||
+      rawRise <= 0 ||
+      !Number.isFinite(rawFall) ||
+      rawFall <= 0
+    ) {
+      return { steps: [], cycles: 0 };
+    }
+
+    const clampedV = round3(clamp(rawV, 0, maxV));
+    const clampedA = round3(clamp(rawA, 0, maxA));
+    const cleanCycles = Number.isFinite(rawCycles)
+      ? Math.max(0, Math.min(999, Math.round(rawCycles)))
+      : 0;
+    const riseMs = Math.max(200, Math.round(rawRise * 1000));
+    const fallMs = Math.max(200, Math.round(rawFall * 1000));
+    const cleanTick = Math.max(200, Number.isFinite(rawTick) ? Math.round(rawTick) : 200);
+
+    if (cleanWave === 'square') {
+      return {
+        cycles: cleanCycles,
+        steps: [
+          { index: 0, voltage: clampedV, current: clampedA, dwellMs: riseMs, outputOn: true },
+          { index: 1, voltage: clampedV, current: clampedA, dwellMs: fallMs, outputOn: false }
+        ]
+      };
+    }
+
+    const upCount = Math.max(1, Math.min(50, Math.round(riseMs / cleanTick)));
+    const upDwell = Math.max(200, Math.round(riseMs / upCount));
+    const downCount = Math.max(1, Math.min(50, Math.round(fallMs / cleanTick)));
+    const downDwell = Math.max(200, Math.round(fallMs / downCount));
+
+    const steps = [];
+    for (let i = 1; i <= upCount; i++) {
+      const frac = i / upCount;
+      steps.push({
+        index: steps.length,
+        voltage: round3(clampedV * frac),
+        current: round3(clampedA * frac),
+        dwellMs: upDwell,
+        outputOn: true
+      });
+    }
+
+    for (let i = 1; i <= downCount; i++) {
+      const frac = (downCount - i) / downCount;
+      if (frac === 0) {
+        steps.push({
+          index: steps.length,
+          voltage: 0,
+          current: 0,
+          dwellMs: downDwell,
+          outputOn: false
+        });
+      } else {
+        steps.push({
+          index: steps.length,
+          voltage: round3(clampedV * frac),
+          current: round3(clampedA * frac),
+          dwellMs: downDwell,
+          outputOn: true
+        });
+      }
+    }
+
+    return { steps, cycles: cleanCycles };
+  }
+
   const api = {
     clamp,
     generateSweepSteps,
-    normalizeSequenceSteps
+    normalizeSequenceSteps,
+    generatePulseSteps
   };
 
   if (typeof module !== 'undefined' && module.exports) {

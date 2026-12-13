@@ -7,7 +7,7 @@ Dieses Projekt ist die eigenständige Windows Desktop Suite & Kontrollsoftware f
 
 ## 1. Projekt-Details
 - **Repository:** `https://github.com/Daddelgreis74/OpenIPS3608-Studio` (lokal: `c:\Users\dadde\Documents\GitHub\fnirsi-ips3608-studio`)
-- **Aktuelle Version:** **v1.9.6**
+- **Aktuelle Version:** **v1.9.7**
 - **Technologie:** Electron v45, Node.js, SerialPort, HTML5 Canvas
 - **Entwicklungs-Befehle:**
   - `npm start` - Startet die App im Entwicklungsmodus

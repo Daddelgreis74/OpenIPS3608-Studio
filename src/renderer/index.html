@@ -23,7 +23,7 @@
       </div>
       <div class="brand-text">
         <h1>OpenIPS3608 <span>STUDIO</span></h1>
-        <span class="version-tag">PRO CONTROL v1.9.6</span>
+        <span class="version-tag">PRO CONTROL v1.9.7</span>
         <button id="btnCheckUpdate" class="btn-update-chip" data-i18n-title="updater.check_title" title="Auf GitHub nach neuer Version suchen">
           <span id="btnCheckUpdateText" data-i18n="updater.check">🔄 Update</span>
         </button>
@@ -258,6 +258,7 @@
             <button id="tabBtnScope" class="panel-tab active" data-tab="scope" type="button" data-i18n="tabs.scope">Scope</button>
             <button id="tabBtnSweep" class="panel-tab" data-tab="sweep" type="button" data-i18n="tabs.sweep">Sweep</button>
             <button id="tabBtnSequencer" class="panel-tab" data-tab="sequencer" type="button" data-i18n="tabs.sequencer">Sequencer</button>
+            <button id="tabBtnPulser" class="panel-tab" data-tab="pulser" type="button" data-i18n="tabs.pulser">Pulser</button>
           </div>
           <span id="automationRunningBadge" class="automation-running-badge hidden"></span>
           <div id="scopeLegendGroup" class="scope-legend-items">
@@ -369,6 +370,49 @@
         <div class="logger-bar">
           <span id="seqProgressText" class="log-info" data-i18n="seq.idle">Bereit</span>
           <button id="btnToggleSeq" class="btn btn-primary" type="button" data-i18n="seq.start_btn">▶ Sequenz starten</button>
+        </div>
+      </div>
+
+      <!-- TAB 4: Thermal Short-Circuit Pulser -->
+      <div id="tabPanePulser" class="tab-pane automation-pane hidden">
+        <div class="automation-form">
+          <div class="automation-grid">
+            <label class="auto-field">
+              <span data-i18n="pulser.waveform">Wellenform</span>
+              <select id="pulserWaveform" class="timebase-select">
+                <option value="ramp" data-i18n="pulser.wave_ramp">Rampe (Steigen &amp; Fallen)</option>
+                <option value="square" data-i18n="pulser.wave_square">Rechteck (Puls / Pause)</option>
+              </select>
+            </label>
+            <label class="auto-field">
+              <span data-i18n="pulser.voltage">Ziel-Spannung (V)</span>
+              <input type="number" id="pulserVoltage" min="0" max="36" step="0.01" value="1.00">
+            </label>
+            <label class="auto-field">
+              <span data-i18n="pulser.current">Strom-Limit (A)</span>
+              <input type="number" id="pulserCurrent" min="0" max="8.2" step="0.01" value="1.50">
+            </label>
+            <label class="auto-field">
+              <span data-i18n="pulser.rise">Anstieg / Puls (s)</span>
+              <input type="number" id="pulserRise" min="0.2" max="60" step="0.1" value="1.5">
+            </label>
+            <label class="auto-field">
+              <span data-i18n="pulser.fall">Abfall / Pause (s)</span>
+              <input type="number" id="pulserFall" min="0.2" max="60" step="0.1" value="1.5">
+            </label>
+            <label class="auto-field">
+              <span data-i18n="pulser.cycles">Zyklen (0 = ∞)</span>
+              <input type="number" id="pulserCycles" min="0" max="999" step="1" value="0">
+            </label>
+          </div>
+          <label class="auto-checkbox">
+            <input type="checkbox" id="pulserAutoOff" checked>
+            <span data-i18n="pulser.auto_off">Ausgang nach Stopp/Abschluss abschalten</span>
+          </label>
+        </div>
+        <div class="logger-bar">
+          <span id="pulserProgressText" class="log-info" data-i18n="pulser.idle">Bereit</span>
+          <button id="btnTogglePulser" class="btn btn-primary" type="button" data-i18n="pulser.start_btn">▶ Pulser starten</button>
         </div>
       </div>
     </section>
