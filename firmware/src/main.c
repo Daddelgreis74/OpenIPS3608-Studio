@@ -219,7 +219,7 @@ int main(void) {
 
   buck_init();
   usart_diag_init();
-  usart_puts("\n=== OpenIPS3608 FW v1.1.5 ===\n");
+  usart_puts("\n=== OpenIPS3608 FW v1.1.6 ===\n");
 
   input_init();
   adc_monitor_init();
@@ -513,6 +513,7 @@ int main(void) {
         pulser_tick(now, &apply_on, &apply_v, &apply_a);
         ips_protocol_set_output(apply_on);
         if (pulser_is_running() == 0U) {
+          ips_protocol_notify_pulser_status();
           ui.panel_dirty = 1U;
         }
       } else {
@@ -521,8 +522,11 @@ int main(void) {
         apply_a  = ips_protocol_target_a_ma();
       }
       buck_apply(apply_on, apply_v, apply_a);
-      if ((pulser_take_pulse_edge() != 0U) && (pulser_config()->beep != 0U)) {
-        buck_beep_short(1U);
+      if (pulser_take_pulse_edge() != 0U) {
+        ips_protocol_notify_pulser_status();
+        if (pulser_config()->beep != 0U) {
+          buck_beep_short(1U);
+        }
       }
 
       /* Auto-save dirty settings to 0x0803E000 after 1.5s idle while output is OFF */

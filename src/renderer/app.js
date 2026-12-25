@@ -1002,6 +1002,9 @@ function applyTelemetry(data) {
     sendFrame(IPS3608Protocol.queryPulserStatus(), true);
   }
   if (data.pulser) {
+    const prevRunning = state.hwPulser.running;
+    const prevPhaseOn = state.hwPulser.phaseOn;
+    const prevCycle = state.hwPulser.currentCycle;
     state.hwPulser = { supported: true, ...data.pulser };
     if (data.pulser.running && state.automation.active === 'pulser') {
       if (state.automation.timer) {
@@ -1009,6 +1012,13 @@ function applyTelemetry(data) {
         state.automation.timer = null;
       }
       state.automation.active = null;
+    }
+    const pulseStarted = data.pulser.running && data.pulser.phaseOn && (
+      !prevRunning || !prevPhaseOn || (data.pulser.currentCycle > 0 && data.pulser.currentCycle !== prevCycle)
+    );
+    if (pulseStarted) {
+      const beepOn = elements.pulserBeep ? elements.pulserBeep.checked : data.pulser.beep;
+      if (beepOn) playPulserBeep();
     }
   }
 
@@ -2167,12 +2177,12 @@ function playPulserBeep() {
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(1200, now);
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.07);
+    osc.stop(now + 0.10);
   } catch (_err) {}
 }
 
@@ -2450,6 +2460,7 @@ function startSequencer() {
 }
 
 function startPulser() {
+  ensurePulserAudio();
   const cfg = getPulserUiConfig();
   if (state.hwPulser && state.hwPulser.supported) {
     if (state.hwPulser.running) {
@@ -2512,7 +2523,12 @@ function initAutomationEvents() {
   if (elements.tabBtnScope) elements.tabBtnScope.addEventListener('click', () => switchScopeTab('scope'));
   if (elements.tabBtnSweep) elements.tabBtnSweep.addEventListener('click', () => switchScopeTab('sweep'));
   if (elements.tabBtnSequencer) elements.tabBtnSequencer.addEventListener('click', () => switchScopeTab('sequencer'));
-  if (elements.tabBtnPulser) elements.tabBtnPulser.addEventListener('click', () => switchScopeTab('pulser'));
+  if (elements.tabBtnPulser) {
+    elements.tabBtnPulser.addEventListener('click', () => {
+      ensurePulserAudio();
+      switchScopeTab('pulser');
+    });
+  }
   if (elements.tabBtnUsb) elements.tabBtnUsb.addEventListener('click', () => switchScopeTab('usb'));
 
   if (elements.btnApplyUsbConfig) {
@@ -2601,6 +2617,11 @@ function initAutomationEvents() {
   [elements.pulserWaveform, elements.pulserVoltage, elements.pulserCurrent, elements.pulserRise, elements.pulserFall, elements.pulserCycles, elements.pulserAutoOff, elements.pulserBeep]
     .filter(Boolean)
     .forEach(el => el.addEventListener('change', savePulserConfig));
+  if (elements.pulserBeep) {
+    elements.pulserBeep.addEventListener('click', ensurePulserAudio);
+    elements.pulserBeep.addEventListener('change', ensurePulserAudio);
+  }
+  document.addEventListener('pointerdown', ensurePulserAudio, { once: true });
   if (elements.btnTogglePulser) elements.btnTogglePulser.addEventListener('click', startPulser);
 
   if (ipsApi && typeof ipsApi.getAppVersion === 'function') {

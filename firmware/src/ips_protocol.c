@@ -296,8 +296,8 @@ static void handle_frame(uint8_t cmd, uint8_t reg, const uint8_t *data, uint8_t 
   if (cmd == CMD_READ) {
     switch (reg) {
       case REG_MODEL:       send_str_frame(reg, "IPS3608"); break;
-      case REG_SERIAL:      send_str_frame(reg, "OPENFW-115"); break;
-      case REG_FIRMWARE:    send_str_frame(reg, "OpenFW 1.1.5"); break;
+      case REG_SERIAL:      send_str_frame(reg, "OPENFW-116"); break;
+      case REG_FIRMWARE:    send_str_frame(reg, "OpenFW 1.1.6"); break;
       case REG_USB_STATUS:  send_usb_status_frame(); break;
       case REG_PULSER_CTRL: send_pulser_status_frame(); break;
       case REG_MAX_VOLTAGE: send_u32_le_frame(CMD_READ, reg, F32_36_0); break;
@@ -706,4 +706,10 @@ uint8_t ips_protocol_take_pulser_dirty(void) {
   uint8_t d = g_pulser_ui_dirty;
   g_pulser_ui_dirty = 0U;
   return d;
+}
+
+void ips_protocol_notify_pulser_status(void) {
+  if (usb_cdc_is_configured() != 0U) {
+    send_pulser_status_frame();
+  }
 }
