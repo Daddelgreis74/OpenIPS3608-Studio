@@ -60,7 +60,7 @@ static void handle_menu_action(ui_ctx_t *ui, int8_t dir, uint8_t activate,
     case 1U: /* Open USB Charger screen */
       if (activate != 0U) {
         ui->view_mode = UI_VIEW_USB;
-        ui->panel_dirty = 1U;
+        ui_draw_static(ui);
       }
       break;
     case 2U: /* Language DE / EN */
@@ -216,7 +216,7 @@ int main(void) {
 
   buck_init();
   usart_diag_init();
-  usart_puts("\n=== OpenIPS3608 FW v1.1.0 ===\n");
+  usart_puts("\n=== OpenIPS3608 FW v1.1.1 ===\n");
 
   input_init();
   adc_monitor_init();
@@ -487,9 +487,6 @@ int main(void) {
 
         if ((loop_count % 5U) == 0U) {
           sw3518_poll();
-          if (ui.view_mode == UI_VIEW_USB) {
-            ui.panel_dirty = 1U;
-          }
         }
         if ((loop_count % 10U) == 0U) {
           usart_puts("VIN=");

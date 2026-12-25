@@ -47,6 +47,30 @@ static uint32_t g_last_iset_hash = 0xFFFFFFFFUL;
 static uint8_t  g_last_opt_hash = 0xFFU;
 static uint8_t  g_last_footer_mode = 0xFFU;
 
+/* Dedicated full-screen USB Charger differential caches */
+static uint8_t  g_prev_usb_proto_hash = 0xFFU;
+static uint8_t  g_prev_usb_psu_badge = 0xFFU;
+static char     g_prev_usb_v_str[8];
+static uint16_t g_prev_usb_bar_v = 0xFFFFU;
+static char     g_prev_usb_p_str[8];
+static char     g_prev_usb_vin_str[8];
+static uint8_t  g_prev_usb_pdver_hash = 0xFFU;
+static uint8_t  g_prev_usb_c_act = 0xFFU;
+static char     g_prev_usb_ic_str[8];
+static uint16_t g_prev_usb_bar_c = 0xFFFFU;
+static uint8_t  g_prev_usb_a_act = 0xFFU;
+static char     g_prev_usb_ia_str[8];
+static uint16_t g_prev_usb_bar_a = 0xFFFFU;
+static uint32_t g_prev_usb_row_hash[3];
+
+static uint8_t ui_str_len(const char *s) {
+  uint8_t n = 0U;
+  while (s[n] != '\0') {
+    n++;
+  }
+  return n;
+}
+
 static uint8_t ui_str_eq(const char *a, const char *b) {
   while ((*a != '\0') && (*b != '\0')) {
     if (*a != *b) {
@@ -86,6 +110,23 @@ static void ui_reset_caches(void) {
   g_scope_bg_ready = 0U;
   g_last_scope_max_v = 0UL;
   g_last_scope_max_i = 0UL;
+
+  g_prev_usb_proto_hash = 0xFFU;
+  g_prev_usb_psu_badge = 0xFFU;
+  g_prev_usb_v_str[0] = '\0';
+  g_prev_usb_bar_v = 0xFFFFU;
+  g_prev_usb_p_str[0] = '\0';
+  g_prev_usb_vin_str[0] = '\0';
+  g_prev_usb_pdver_hash = 0xFFU;
+  g_prev_usb_c_act = 0xFFU;
+  g_prev_usb_ic_str[0] = '\0';
+  g_prev_usb_bar_c = 0xFFFFU;
+  g_prev_usb_a_act = 0xFFU;
+  g_prev_usb_ia_str[0] = '\0';
+  g_prev_usb_bar_a = 0xFFFFU;
+  for (uint8_t i = 0U; i < 3U; i++) {
+    g_prev_usb_row_hash[i] = 0xFFFFFFFFUL;
+  }
 }
 
 static void fmt_u32_fixed(char *dst, uint32_t v, uint8_t digits) {
@@ -249,13 +290,13 @@ static void draw_big_diff(uint16_t x, uint16_t y, const char *cur, char *prev,
   prev[5] = '\0';
 }
 
-static void draw_bar(uint16_t y, int32_t val, int32_t max_val, uint16_t *prev_w,
-                     uint16_t fg, uint16_t track) {
+static void draw_bar_xy(uint16_t x, uint16_t y, uint16_t w, int32_t val, int32_t max_val,
+                        uint16_t *prev_w, uint16_t fg, uint16_t track) {
   uint16_t fill = 0U;
   if (val > 0L && max_val > 0L) {
-    uint32_t fw = ((uint32_t)val * BAR_W) / (uint32_t)max_val;
-    if (fw > BAR_W) {
-      fw = BAR_W;
+    uint32_t fw = ((uint32_t)val * w) / (uint32_t)max_val;
+    if (fw > w) {
+      fw = w;
     }
     fill = (uint16_t)fw;
   }
@@ -263,12 +304,17 @@ static void draw_bar(uint16_t y, int32_t val, int32_t max_val, uint16_t *prev_w,
     return;
   }
   if (fill > 0U) {
-    lcd_fill_rect(BAR_X, y, fill, BAR_H, fg);
+    lcd_fill_rect(x, y, fill, BAR_H, fg);
   }
-  if (fill < BAR_W) {
-    lcd_fill_rect((uint16_t)(BAR_X + fill), y, (uint16_t)(BAR_W - fill), BAR_H, track);
+  if (fill < w) {
+    lcd_fill_rect((uint16_t)(x + fill), y, (uint16_t)(w - fill), BAR_H, track);
   }
   *prev_w = fill;
+}
+
+static void draw_bar(uint16_t y, int32_t val, int32_t max_val, uint16_t *prev_w,
+                     uint16_t fg, uint16_t track) {
+  draw_bar_xy(BAR_X, y, BAR_W, val, max_val, prev_w, fg, track);
 }
 
 static void draw_keycap(uint16_t x, uint16_t y, const char *key, uint16_t kw,
@@ -417,8 +463,272 @@ static void ui_draw_scope(void) {
   }
 }
 
+static void ui_draw_usb_static(const ui_ctx_t *ctx) {
+  const uint8_t de = (ctx->language == 0U) ? 1U : 0U;
+  ui_reset_caches();
+
+  lcd_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
+
+  /* Header Bar */
+  lcd_fill_rect(0U, 0U, LCD_WIDTH, 23U, COLOR_HEADER);
+  lcd_draw_hline(0U, 23U, LCD_WIDTH, COLOR_BORDER);
+  lcd_draw_hline(0U, 23U, 146U, COLOR_CYAN_DIM);
+  lcd_draw_med_str(8U, 4U, (de != 0U) ? "USB-LADER" : "USB CHARGER", COLOR_WHITE, COLOR_HEADER);
+  lcd_draw_ui_str(282U, 6U, "v1.1", COLOR_CYAN, COLOR_HEADER);
+
+  /* Upper Left Card: USB Voltage, Total Power & Input Voltage */
+  lcd_fill_round_rect(4U, 28U, 186U, 106U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(4U, 28U, 186U, 106U, 4U, COLOR_BORDER);
+
+  lcd_fill_rect(8U, 34U, 3U, 30U, COLOR_CYAN);
+  lcd_draw_med_str(128U, 47U, "V", COLOR_CYAN, COLOR_PANEL);
+  lcd_draw_ui_str(148U, 36U, "USB", COLOR_MUTED, COLOR_PANEL);
+
+  lcd_draw_hline(10U, 80U, 174U, COLOR_GRID);
+  lcd_fill_rect(8U, 87U, 3U, 18U, COLOR_AMBER);
+  lcd_draw_ui_str(84U, 91U, (de != 0U) ? "GES" : "TOT", COLOR_MUTED, COLOR_PANEL);
+  lcd_draw_ui_str(16U, 114U, "IN:", COLOR_MUTED, COLOR_PANEL);
+
+  /* Upper Right Card: USB-C & USB-A Port Currents */
+  lcd_fill_round_rect(194U, 28U, 122U, 106U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(194U, 28U, 122U, 106U, 4U, COLOR_BORDER);
+
+  lcd_fill_rect(198U, 34U, 3U, 38U, COLOR_GREEN);
+  lcd_draw_ui_str(205U, 35U, "USB-C", COLOR_GREEN, COLOR_PANEL);
+
+  lcd_draw_hline(200U, 80U, 110U, COLOR_GRID);
+
+  lcd_fill_rect(198U, 86U, 3U, 38U, COLOR_AMBER);
+  lcd_draw_ui_str(205U, 87U, "USB-A", COLOR_AMBER, COLOR_PANEL);
+
+  /* Lower Control Card Frame */
+  lcd_fill_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_BORDER);
+  lcd_draw_ui_str(12U, 141U,
+                  (de != 0U) ? "STEUERUNG (SW3518S)" : "CONTROL (SW3518S)",
+                  COLOR_CYAN, COLOR_PANEL);
+  lcd_draw_ui_str(206U, 141U,
+                  (de != 0U) ? "BACK:Netzteil" : "BACK:PSU     ",
+                  COLOR_MUTED, COLOR_PANEL);
+
+  /* Static Footer */
+  lcd_fill_rect(0U, 224U, LCD_WIDTH, 16U, COLOR_BG);
+  if (de != 0U) {
+    draw_keycap(4U,   225U, "UP/DN", 46U, "Zeile");
+    draw_keycap(98U,  225U, "L/R",   30U, "Wert");
+    draw_keycap(168U, 225U, "OK",    22U, "Reset");
+    draw_keycap(238U, 225U, "BACK",  38U, "PSU");
+  } else {
+    draw_keycap(4U,   225U, "UP/DN", 46U, "Row");
+    draw_keycap(86U,  225U, "L/R",   30U, "Value");
+    draw_keycap(166U, 225U, "OK",    22U, "Reset");
+    draw_keycap(238U, 225U, "BACK",  38U, "PSU");
+  }
+}
+
+static void ui_draw_usb_live(const ui_ctx_t *ctx) {
+  static const char *k_modes[5] = {
+    "< AUTO 20V >", "< 5V SAFE > ", "< PD 9V >   ", "< PD 12V >  ", "< PD 20V >  "
+  };
+  const uint8_t de = (ctx->language == 0U) ? 1U : 0U;
+  const sw3518_status_t *u = sw3518_status();
+  const ips_state_t *st = ips_protocol_state();
+  char buf[16];
+
+  /* Header Protocol Pill (cached) */
+  {
+    uint8_t phash = (u->detected != 0U) ? (uint8_t)(0x80U | (u->protocol & 0x0FU)) : 0U;
+    if (phash != g_prev_usb_proto_hash) {
+      const char *pname = (u->detected != 0U) ? sw3518_proto_name(u->protocol) : "NO IC";
+      uint8_t plen = ui_str_len(pname);
+      uint16_t tw = (uint16_t)(plen * 8U);
+      uint16_t px = (uint16_t)(146U + ((tw < 66U) ? ((66U - tw) / 2U) : 0U));
+      uint16_t pcol = (u->detected == 0U) ? COLOR_RED
+                                          : ((u->protocol > 0U) ? COLOR_GREEN : COLOR_CYAN);
+      lcd_fill_round_rect(146U, 4U, 66U, 15U, 3U, COLOR_PANEL_ALT);
+      lcd_draw_round_rect(146U, 4U, 66U, 15U, 3U, pcol);
+      lcd_draw_ui_str(px, 6U, pname, pcol, COLOR_PANEL_ALT);
+      g_prev_usb_proto_hash = phash;
+    }
+  }
+
+  /* Header PSU Output Badge (cached) */
+  {
+    uint8_t prot = st->protection;
+    uint8_t out_on = st->output_on;
+    uint8_t badge = (uint8_t)((prot << 1) | (out_on & 1U));
+    if (badge != g_prev_usb_psu_badge) {
+      if (prot != 0U) {
+        const char *pn = prot_name(prot);
+        uint16_t tw = (uint16_t)(ui_str_len(pn) * 8U);
+        uint16_t px = (uint16_t)(216U + ((tw < 62U) ? ((62U - tw) / 2U) : 0U));
+        lcd_fill_round_rect(216U, 4U, 62U, 15U, 3U, COLOR_RED);
+        lcd_draw_ui_str(px, 6U, pn, COLOR_WHITE, COLOR_RED);
+      } else if (out_on != 0U) {
+        lcd_fill_round_rect(216U, 4U, 62U, 15U, 3U, COLOR_SAFE_OK);
+        lcd_draw_ui_str(223U, 6U, "PSU:ON", COLOR_WHITE, COLOR_SAFE_OK);
+      } else {
+        lcd_fill_round_rect(216U, 4U, 62U, 15U, 3U, COLOR_OFF_BG);
+        lcd_draw_round_rect(216U, 4U, 62U, 15U, 3U, COLOR_BORDER);
+        lcd_draw_ui_str(219U, 6U, "PSU:OFF", COLOR_MUTED, COLOR_OFF_BG);
+      }
+      g_prev_usb_psu_badge = badge;
+    }
+  }
+
+  /* Upper Left Card: Big USB Voltage + Bar */
+  fmt_2_2(buf, (int32_t)u->vout_mv, '\0');
+  draw_big_diff(18U, 33U, buf, g_prev_usb_v_str, COLOR_CYAN, COLOR_PANEL);
+  draw_bar_xy(16U, 69U, 164U, (int32_t)u->vout_mv, 21000L, &g_prev_usb_bar_v,
+              COLOR_CYAN, COLOR_CYAN_DIM);
+
+  /* Upper Left Card: Total Power (cached) */
+  fmt_tenths(buf, (int32_t)((u->power_mw + 50UL) / 100UL), 2U, 'W');
+  if (ui_str_eq(buf, g_prev_usb_p_str) == 0U) {
+    lcd_draw_med_str(16U, 87U, buf, COLOR_AMBER, COLOR_PANEL);
+    ui_str_copy(g_prev_usb_p_str, buf, (uint8_t)sizeof(g_prev_usb_p_str));
+  }
+
+  /* Upper Left Card: SW3518S Input Voltage (cached) */
+  fmt_tenths(buf, (int32_t)((u->vin_mv + 50U) / 100U), 2U, 'V');
+  if (ui_str_eq(buf, g_prev_usb_vin_str) == 0U) {
+    lcd_draw_ui_str(42U, 114U, buf, COLOR_WHITE, COLOR_PANEL);
+    ui_str_copy(g_prev_usb_vin_str, buf, (uint8_t)sizeof(g_prev_usb_vin_str));
+  }
+
+  /* Upper Left Card: PD Version (cached) */
+  {
+    uint8_t vhash = (u->detected != 0U) ? (uint8_t)(0x80U | (u->pd_ver & 0x0FU)) : 0U;
+    if (vhash != g_prev_usb_pdver_hash) {
+      const char *pd_str = "FAST  ";
+      uint16_t pd_col = COLOR_CYAN;
+      if (u->detected == 0U) {
+        pd_str = "NO IC ";
+        pd_col = COLOR_RED;
+      } else if (u->pd_ver >= 3U) {
+        pd_str = "PD 3.0";
+      } else if (u->pd_ver == 2U) {
+        pd_str = "PD 2.0";
+      } else if (u->pd_ver == 1U) {
+        pd_str = "PD 1.0";
+      }
+      lcd_draw_ui_str(112U, 114U, pd_str, pd_col, COLOR_PANEL);
+      g_prev_usb_pdver_hash = vhash;
+    }
+  }
+
+  /* Upper Right Card: USB-C */
+  {
+    uint8_t c_on = ((u->port_mask & 1U) != 0U) ? 1U : 0U;
+    uint8_t c_hash = (uint8_t)(c_on | (uint8_t)((de & 1U) << 1));
+    uint8_t c_changed = (c_hash != g_prev_usb_c_act) ? 1U : 0U;
+    if (c_changed != 0U) {
+      lcd_fill_round_rect(264U, 34U, 46U, 13U, 2U, (c_on != 0U) ? COLOR_SEL_GREEN : COLOR_PANEL_ALT);
+      lcd_draw_round_rect(264U, 34U, 46U, 13U, 2U, (c_on != 0U) ? COLOR_GREEN : COLOR_BORDER);
+      if (c_on != 0U) {
+        lcd_draw_ui_str((de != 0U) ? 267U : 271U, 35U, (de != 0U) ? "AKTIV" : "LIVE",
+                        COLOR_GREEN, COLOR_SEL_GREEN);
+      } else {
+        lcd_draw_ui_str(271U, 35U, "IDLE", COLOR_MUTED, COLOR_PANEL_ALT);
+      }
+      g_prev_usb_c_act = c_hash;
+    }
+    fmt_1_2_aligned(buf, (int32_t)u->iout_c_ma, 'A');
+    if ((c_changed != 0U) || (ui_str_eq(buf, g_prev_usb_ic_str) == 0U)) {
+      lcd_draw_med_str(205U, 50U, buf, (c_on != 0U) ? COLOR_GREEN : COLOR_WHITE, COLOR_PANEL);
+      ui_str_copy(g_prev_usb_ic_str, buf, (uint8_t)sizeof(g_prev_usb_ic_str));
+    }
+    draw_bar_xy(205U, 71U, 104U, (int32_t)u->iout_c_ma, 3000L, &g_prev_usb_bar_c,
+                COLOR_GREEN, COLOR_GREEN_DIM);
+  }
+
+  /* Upper Right Card: USB-A */
+  {
+    uint8_t a_on = ((u->port_mask & 2U) != 0U) ? 1U : 0U;
+    uint8_t a_hash = (uint8_t)(a_on | (uint8_t)((de & 1U) << 1));
+    uint8_t a_changed = (a_hash != g_prev_usb_a_act) ? 1U : 0U;
+    if (a_changed != 0U) {
+      lcd_fill_round_rect(264U, 86U, 46U, 13U, 2U, COLOR_PANEL_ALT);
+      lcd_draw_round_rect(264U, 86U, 46U, 13U, 2U, (a_on != 0U) ? COLOR_AMBER : COLOR_BORDER);
+      if (a_on != 0U) {
+        lcd_draw_ui_str((de != 0U) ? 267U : 271U, 87U, (de != 0U) ? "AKTIV" : "LIVE",
+                        COLOR_AMBER, COLOR_PANEL_ALT);
+      } else {
+        lcd_draw_ui_str(271U, 87U, "IDLE", COLOR_MUTED, COLOR_PANEL_ALT);
+      }
+      g_prev_usb_a_act = a_hash;
+    }
+    fmt_1_2_aligned(buf, (int32_t)u->iout_a_ma, 'A');
+    if ((a_changed != 0U) || (ui_str_eq(buf, g_prev_usb_ia_str) == 0U)) {
+      lcd_draw_med_str(205U, 102U, buf, (a_on != 0U) ? COLOR_AMBER : COLOR_WHITE, COLOR_PANEL);
+      ui_str_copy(g_prev_usb_ia_str, buf, (uint8_t)sizeof(g_prev_usb_ia_str));
+    }
+    draw_bar_xy(205U, 123U, 104U, (int32_t)u->iout_a_ma, 3000L, &g_prev_usb_bar_a,
+                COLOR_AMBER, COLOR_AMBER_DIM);
+  }
+
+  /* Lower Control Card: Per-row differential cache (0 redraws on telemetry poll) */
+  for (uint8_t row = 0U; row < 3U; row++) {
+    uint8_t sel = (ctx->usb_cursor == row) ? 1U : 0U;
+    uint32_t rhash = ((uint32_t)sel << 24) | ((uint32_t)de << 25);
+    uint16_t y = (uint16_t)(158U + (row * 20U));
+    uint16_t bg;
+    uint16_t fg;
+
+    if (row == 0U) {
+      rhash |= (uint32_t)(u->cfg_mode & 0xFFU);
+    } else if (row == 1U) {
+      rhash |= (uint32_t)(u->cfg_max_ma & 0xFFFFU);
+    }
+
+    if (rhash == g_prev_usb_row_hash[row]) {
+      continue;
+    }
+    g_prev_usb_row_hash[row] = rhash;
+
+    bg = (sel != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
+    fg = (sel != 0U) ? COLOR_WHITE : COLOR_MUTED;
+
+    lcd_fill_round_rect(10U, y, 300U, 18U, 3U, bg);
+    if (sel != 0U) {
+      lcd_fill_rect(11U, (uint16_t)(y + 2U), 3U, 14U, COLOR_CYAN);
+    }
+
+    if (row == 0U) {
+      lcd_draw_ui_str(20U, (uint16_t)(y + 3U), (de != 0U) ? "Lade-Modus" : "Charge Mode", fg, bg);
+      lcd_draw_ui_str(180U, (uint16_t)(y + 3U), k_modes[u->cfg_mode % 5U],
+                      (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
+    } else if (row == 1U) {
+      char ibuf[12];
+      char mbuf[12];
+      fmt_1_2_aligned(ibuf, (int32_t)u->cfg_max_ma, 'A');
+      mbuf[0] = '<';
+      mbuf[1] = ' ';
+      mbuf[2] = ibuf[1];
+      mbuf[3] = ibuf[2];
+      mbuf[4] = ibuf[3];
+      mbuf[5] = ibuf[4];
+      mbuf[6] = ibuf[5];
+      mbuf[7] = ' ';
+      mbuf[8] = '>';
+      mbuf[9] = '\0';
+      lcd_draw_ui_str(20U, (uint16_t)(y + 3U), (de != 0U) ? "Max. Strom" : "Max Current", fg, bg);
+      lcd_draw_ui_str(180U, (uint16_t)(y + 3U), mbuf,
+                      (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
+    } else {
+      lcd_draw_ui_str(20U, (uint16_t)(y + 3U), "PD Reset", fg, bg);
+      lcd_draw_ui_str(160U, (uint16_t)(y + 3U),
+                      (de != 0U) ? "[OK = NEU START]" : "[OK = RENEGOTIATE]",
+                      (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
+    }
+  }
+}
+
 void ui_draw_static(const ui_ctx_t *ctx) {
-  (void)ctx;
+  if ((ctx != 0) && (ctx->view_mode == UI_VIEW_USB)) {
+    ui_draw_usb_static(ctx);
+    return;
+  }
   ui_reset_caches();
 
   lcd_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
@@ -462,14 +772,29 @@ void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx) {
   static const char *k_step_lbl[3] = {"ST:1.00", "ST:0.10", "ST:0.01"};
   static const uint16_t k_cursor_x[3] = {265U, 281U, 289U};
   char buf[16];
-  const ips_state_t *st = ips_protocol_state();
-  int32_t vset_mv = ips_protocol_target_v_mv();
-  int32_t iset_ma = ips_protocol_target_a_ma();
-  uint8_t usb_cfg = usb_cdc_is_configured();
-  uint8_t out_on = st->output_on;
-  uint8_t prot = st->protection;
-  uint8_t pls_run = pulser_is_running();
-  uint8_t step_i = (uint8_t)(ctx->step_idx % 3U);
+  const ips_state_t *st;
+  int32_t vset_mv;
+  int32_t iset_ma;
+  uint8_t usb_cfg;
+  uint8_t out_on;
+  uint8_t prot;
+  uint8_t pls_run;
+  uint8_t step_i;
+
+  if (ctx->view_mode == UI_VIEW_USB) {
+    ui_draw_usb_live(ctx);
+    ctx->panel_dirty = 0U;
+    return;
+  }
+
+  st = ips_protocol_state();
+  vset_mv = ips_protocol_target_v_mv();
+  iset_ma = ips_protocol_target_a_ma();
+  usb_cfg = usb_cdc_is_configured();
+  out_on = st->output_on;
+  prot = st->protection;
+  pls_run = pulser_is_running();
+  step_i = (uint8_t)(ctx->step_idx % 3U);
 
   /* Header IN voltage (cached) */
   fmt_tenths(buf, (tel->vin_mv + 50L) / 100L, 2U, 'V');
@@ -647,11 +972,6 @@ void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx) {
   } else if (ctx->view_mode == UI_VIEW_PULSER) {
     if (ctx->panel_dirty != 0U) {
       ui_draw_pulser(ctx);
-      ctx->panel_dirty = 0U;
-    }
-  } else if (ctx->view_mode == UI_VIEW_USB) {
-    if (ctx->panel_dirty != 0U) {
-      ui_draw_usb(ctx);
       ctx->panel_dirty = 0U;
     }
   }
@@ -842,75 +1162,5 @@ void ui_draw_pulser(const ui_ctx_t *ctx) {
 
     lcd_draw_ui_str(20U, y, lbl, fg, bg);
     lcd_draw_ui_str(208U, y, val, (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
-  }
-}
-
-void ui_draw_usb(const ui_ctx_t *ctx) {
-  static const char *k_modes[5] = {
-    "< AUTO 20V >", "< 5V SAFE > ", "< PD 9V >   ", "< PD 12V >  ", "< PD 20V >  "
-  };
-  const uint8_t de = (ctx->language == 0U) ? 1U : 0U;
-  const sw3518_status_t *u = sw3518_status();
-  char vbuf[12];
-  char cbuf[12];
-  char abuf[12];
-  char pbuf[12];
-  char mbuf[12];
-
-  fmt_2_2(vbuf, (int32_t)u->vout_mv, 'V');
-  fmt_1_2_aligned(cbuf, (int32_t)u->iout_c_ma, 'A');
-  fmt_1_2_aligned(abuf, (int32_t)u->iout_a_ma, 'A');
-  fmt_tenths(pbuf, (int32_t)((u->power_mw + 50UL) / 100UL), 2U, 'W');
-  fmt_1_2_aligned(mbuf, (int32_t)u->cfg_max_ma, 'A');
-
-  lcd_fill_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_PANEL);
-  lcd_draw_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_CYAN);
-
-  lcd_draw_ui_str(12U, 141U, (de != 0U) ? "USB-LADER" : "USB CHARGER", COLOR_CYAN, COLOR_PANEL);
-  {
-    const char *pname = (u->detected != 0U) ? sw3518_proto_name(u->protocol) : "N/A";
-    lcd_fill_round_rect(114U, 139U, 58U, 13U, 2U, COLOR_PANEL_ALT);
-    lcd_draw_round_rect(114U, 139U, 58U, 13U, 2U, (u->detected != 0U) ? COLOR_GREEN : COLOR_BORDER);
-    lcd_draw_ui_str(119U, 140U, pname, (u->detected != 0U) ? COLOR_GREEN : COLOR_MUTED, COLOR_PANEL_ALT);
-  }
-  lcd_draw_ui_str(228U, 141U, "BACK:Scope", COLOR_MUTED, COLOR_PANEL);
-
-  /* Live USB telemetry strip */
-  lcd_fill_round_rect(10U, 154U, 300U, 15U, 2U, COLOR_BG);
-  lcd_draw_round_rect(10U, 154U, 300U, 15U, 2U, COLOR_BORDER);
-  lcd_draw_ui_str(14U,  156U, "V:", COLOR_MUTED, COLOR_BG);
-  lcd_draw_ui_str(30U,  156U, vbuf, COLOR_CYAN, COLOR_BG);
-  lcd_draw_ui_str(86U,  156U, "C:", ((u->port_mask & 1U) != 0U) ? COLOR_GREEN : COLOR_MUTED, COLOR_BG);
-  lcd_draw_ui_str(98U,  156U, cbuf, COLOR_GREEN, COLOR_BG);
-  lcd_draw_ui_str(158U, 156U, "A:", ((u->port_mask & 2U) != 0U) ? COLOR_AMBER : COLOR_MUTED, COLOR_BG);
-  lcd_draw_ui_str(170U, 156U, abuf, COLOR_AMBER, COLOR_BG);
-  lcd_draw_ui_str(260U, 156U, pbuf, COLOR_WHITE, COLOR_BG);
-
-  for (uint8_t row = 0U; row < 3U; row++) {
-    uint16_t y = (uint16_t)(173U + (row * 14U));
-    uint8_t sel = (ctx->usb_cursor == row) ? 1U : 0U;
-    uint16_t bg = (sel != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
-    uint16_t fg = (sel != 0U) ? COLOR_WHITE : COLOR_MUTED;
-    const char *lbl = "";
-    const char *val = "";
-
-    lcd_fill_round_rect(10U, y, 300U, 13U, 2U, bg);
-    if (sel != 0U) {
-      lcd_fill_rect(11U, (uint16_t)(y + 1U), 2U, 11U, COLOR_CYAN);
-    }
-
-    if (row == 0U) {
-      lbl = (de != 0U) ? "Modus" : "Mode";
-      val = k_modes[u->cfg_mode % 5U];
-    } else if (row == 1U) {
-      lbl = (de != 0U) ? "Max Strom" : "Max Curr";
-      val = mbuf;
-    } else {
-      lbl = "PD Reset";
-      val = (de != 0U) ? "[OK=NEU START]" : "[OK=RENEGOTIATE]";
-    }
-
-    lcd_draw_ui_str(20U, (uint16_t)(y + 1U), lbl, fg, bg);
-    lcd_draw_ui_str(178U, (uint16_t)(y + 1U), val, (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
   }
 }

@@ -31,6 +31,5 @@ void ui_draw_static(const ui_ctx_t *ctx);
 void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx);
 void ui_draw_menu(const ui_ctx_t *ctx);
 void ui_draw_pulser(const ui_ctx_t *ctx);
-void ui_draw_usb(const ui_ctx_t *ctx);
 
 #endif /* UI_DASHBOARD_H */
