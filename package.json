@@ -1,7 +1,7 @@
 {
   "name": "openips3608-studio",
   "productName": "OpenIPS3608 Studio",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "description": "Professional Windows Desktop Studio & Control Suite for the FNIRSI IPS3608 Programmable DC Power Supply",
   "main": "src/main.js",
   "author": "Daddelgreis74",
