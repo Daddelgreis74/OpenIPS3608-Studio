@@ -1,40 +1,52 @@
-# OpenIPS3608 Studio ⚡
+# OpenIPS3608 Studio & Open-Source Firmware ⚡
 
 [![Build & Release](https://github.com/Daddelgreis74/OpenIPS3608-Studio/actions/workflows/build-and-release.yml/badge.svg)](https://github.com/Daddelgreis74/OpenIPS3608-Studio/actions/workflows/build-and-release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-brightgreen.svg)]()
+[![MCU: AT32F415CCT7](https://img.shields.io/badge/MCU-AT32F415CCT7-orange.svg)](firmware/README.md)
 [![Electron: v45](https://img.shields.io/badge/Electron-v45-cyan.svg)](https://www.electronjs.org/)
 
-Professional Windows Desktop Studio & Control Suite for the **OpenIPS3608** Programmable DC Laboratory Power Supply (0–36V / 0–8.2A).
-
-Designed as a modern, rock-solid alternative to the buggy and crash-prone official vendor software.
+Unified monorepo containing both:
+1. **OpenIPS3608 Studio (`v2.0.0`)** — Modern Windows Desktop Control Suite for the **FNIRSI IPS3608** Programmable DC Power Supply (0–36 V / 0–8.2 A).
+2. **OpenIPS3608 Open-Source Firmware (`v1.0.0`, [`firmware/`](firmware/README.md))** — Clean-room bare-metal C firmware for the Artery `AT32F415CCT7` with a pro obsidian/graphite UI, anti-aliased fonts, live mini-scope, standalone thermal short-circuit pulser, and 100% USB-CDC compatibility with OpenIPS3608 Studio.
 
 ---
 
-## 🌟 Highlights & Features
+## 🖥️ Studio App Highlights (`v2.0.0`)
 
-- **🛡️ Rock-Solid Serial Engine:** Seamless USB-CDC COM port communication with automatic reconnection. No crashes when plugging or unplugging the USB cable during operation!
-- **⚡ Aurora Dark Tech UI:** High-contrast OLED/Digital styling matching modern workshop and laboratory environments.
-- **📊 60 FPS Real-Time Oscilloscope:** Dual-trace live canvas graph plotting Voltage (Cyan) and Current (Emerald Green) with dynamic auto-scaling.
-- **🚨 Dynamic Protection Alerts:** Visual indicators and pulsed warning badges for OVP, OCP, OPP, OTP, and SCP.
-- **🔘 Master Safety Power Switch:** Large visual output button with tactile response and LED state indicator (Standby / Active).
-- **🎛️ Dual Setpoint Sliders & Steppers:** Easy target voltage and current adjustment via smooth sliders, quick step buttons (+/- 0.1V, +/- 1.0V), or direct numeric input.
-- **⚡ Instant Quick Presets:** 1-click recall for standard voltages (`3.3V`, `5.0V`, `9.0V`, `12V`, `15V`, `20V`, `24V`, `36V`).
-- **📝 CSV Session Data Logger:** Record live voltage, current, power, and timestamps directly into exportable CSV files.
-- **🎮 Demo / Simulation Mode:** Integrated hardware simulator allows full testing and demonstration of all UI features even without the physical device plugged in.
+- **🛡️ Rock-Solid Serial Engine:** Seamless USB-CDC auto-detection & reconnection (distinguishes IPS3608 from other `2E3C:5740` devices such as OpenDWS-200).
+- **📊 60 FPS Live Oscilloscope:** Dual-trace real-time canvas graph plotting Voltage (Cyan) and Current (Emerald Green) with dynamic auto-scaling.
+- **🔥 Thermal Short-Circuit Pulser:** Dedicated `Pulser` tab with Ramp & Square waveforms to pulse faulty components for thermal camera inspection.
+- **🔁 Sweep & Sequencer:** Automated voltage/current sweeps and programmable multi-step test sequences with cycle limits & auto-off.
+- **🚨 Dynamic Protection Controls:** Read/write hardware thresholds for OVP, OCP, OPP, OTP, and LVP with real-time trip badges.
+- **🎛️ Hardware Presets (M1–M6) & Controls:** Instant recall/save for device preset slots, display brightness, buzzer volume, capacity/energy metering reset, and 1-click USB Bootloader entry.
+- **📝 CSV Data Logger & Multi-Language UI:** Export recorded telemetry sessions to CSV; full **DE / EN / FR** interface.
+
+---
+
+## 🔧 Open-Source Firmware Highlights (`v1.0.0`)
+
+- **Pure Bare-Metal C (Zero FPU / `VFP_COUNT=0`):** Built for Artery `AT32F415CCT7` (`-mfloat-abi=soft`, `-nostdlib`, ~32 KB / 14.5% of the 222 KB app flash).
+- **Calibrated Closed-Loop Control:** Uses the read-only 3-segment factory calibration at `0x0803F000–0x0803FFFF`, 10-step soft-start, anti-windup trim, and hardware fault monitoring (`OVP/OCP/SCP`).
+- **Obsidian/Graphite Pro UI (`320×240` ST7789V):** Native 2-bit anti-aliased DIN/Bahnschrift fonts, rounded cards & status pills, live level bars, active-digit underline cursor, and flicker-free differential updates.
+- **Connected Live Mini-Scope:** Auto-scaled dual-trace waveform with connected vertical spans for crisp ramp & square edges.
+- **Standalone Thermal Pulser & Menu:** On-device Ramp/Square pulser, DE/EN settings menu, M1–M6 preset loading, and 2-stage accelerated key repeat.
+- **Persistent Settings & Safe Flashing:** CRC32-protected settings page at `0x0803E000` (separate from factory calibration). Drag-and-drop flashing via the stock USB-MSC bootloader with instant rollback to original firmware anytime.
+- **100% Studio Compatible:** Implements the `0xF1/0xF0` USB-CDC protocol (`OVP/OCP/OPP/OTP/LVP`, `maxLimits`, Ah/Wh metering reset, `M1–M6`, bootloader trigger).
+
+See [`firmware/README.md`](firmware/README.md) for controls, flash map, flashing instructions, and build details.
 
 ---
 
 ## 📦 Download & Installation
 
-Download the latest version directly from the [GitHub Releases](https://github.com/Daddelgreis74/OpenIPS3608-Studio/releases):
+Download the latest artifacts directly from [GitHub Releases](https://github.com/Daddelgreis74/OpenIPS3608-Studio/releases):
 
-1. **Setup Installer:**  
-   `OpenIPS3608.Studio.Setup.<version>.exe`  
-   - Installs to Windows, creates Start Menu shortcuts and a high-resolution Desktop Icon, and includes an uninstaller.
-2. **Portable Version:**  
-   `OpenIPS3608-Studio-Portable-<version>.exe`  
-   - Single standalone `.exe` that runs immediately without installation (ideal for USB sticks).
+- **Studio Installer:** `OpenIPS3608.Studio.Setup.<version>.exe`
+- **Studio Portable:** `OpenIPS3608-Studio-Portable-<version>.exe`
+- **Open-Source Firmware:** `IPS3608_OpenFW.bin` / `IPS3608_OpenFW.hex` (+ `SHA256SUMS.txt`)
+
+> Both Studio binaries and firmware images are automatically built, verified (`npm test`, `VFP_COUNT=0`, `verify_bin.js`), and published via GitHub Actions on every `v*` tag.
 
 ---
 
@@ -45,14 +57,14 @@ Download the latest version directly from the [GitHub Releases](https://github.c
 git clone https://github.com/Daddelgreis74/OpenIPS3608-Studio.git
 cd OpenIPS3608-Studio
 
-# Install dependencies
-npm install
-
-# Start in development mode
+# Studio App
+npm ci
+npm test
 npm start
 
-# Build the Windows installer and portable EXE
-npm run dist
+# Firmware (requires arm-none-eabi-gcc & make)
+make -C firmware
+node firmware/scripts/verify_bin.js firmware/build/IPS3608_OpenFW.bin
 ```
 
 ---

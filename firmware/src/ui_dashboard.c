@@ -1,0 +1,832 @@
+#include "ui_dashboard.h"
+#include "lcd_st7789.h"
+#include "ips_protocol.h"
+#include "buck_ctrl.h"
+#include "pulser.h"
+#include "usb_cdc.h"
+#include "board_ips3608.h"
+
+#define SCOPE_LEN     150U
+#define SCOPE_X       10U
+#define SCOPE_Y       141U
+#define SCOPE_W       300U
+#define SCOPE_H       78U
+
+#define BAR_X         16U
+#define BAR_W         164U
+#define BAR_H         3U
+
+static uint16_t g_scope_v[SCOPE_LEN];
+static uint16_t g_scope_i[SCOPE_LEN];
+static uint8_t  g_prev_yv0[SCOPE_LEN];
+static uint8_t  g_prev_yv1[SCOPE_LEN];
+static uint8_t  g_prev_yi0[SCOPE_LEN];
+static uint8_t  g_prev_yi1[SCOPE_LEN];
+static uint8_t  g_scope_bg_ready = 0U;
+static uint32_t g_last_scope_max_v = 0UL;
+static uint32_t g_last_scope_max_i = 0UL;
+static uint16_t g_scope_head = 0U;
+static uint8_t  g_scope_filled = 0U;
+static uint8_t  g_scope_tick = 0U;
+
+/* Differential UI caches (0% flicker) */
+static char     g_prev_vin_str[8];
+static uint8_t  g_prev_link = 0xFFU;
+static char     g_prev_v_str[8];
+static char     g_prev_i_str[8];
+static uint16_t g_prev_bar_v = 0xFFFFU;
+static uint16_t g_prev_bar_i = 0xFFFFU;
+static char     g_prev_p_str[8];
+static char     g_prev_t_str[8];
+static uint8_t  g_prev_t_hot = 0xFFU;
+static uint8_t  g_last_badge = 0xFFU;
+static uint8_t  g_last_mode_hash = 0xFFU;
+static uint32_t g_last_uset_hash = 0xFFFFFFFFUL;
+static uint32_t g_last_iset_hash = 0xFFFFFFFFUL;
+static uint8_t  g_last_opt_hash = 0xFFU;
+static uint8_t  g_last_footer_mode = 0xFFU;
+
+static uint8_t ui_str_eq(const char *a, const char *b) {
+  while ((*a != '\0') && (*b != '\0')) {
+    if (*a != *b) {
+      return 0U;
+    }
+    a++;
+    b++;
+  }
+  return (*a == *b) ? 1U : 0U;
+}
+
+static void ui_str_copy(char *dst, const char *src, uint8_t max_len) {
+  uint8_t i = 0U;
+  while ((i + 1U < max_len) && (src[i] != '\0')) {
+    dst[i] = src[i];
+    i++;
+  }
+  dst[i] = '\0';
+}
+
+static void ui_reset_caches(void) {
+  g_prev_vin_str[0] = '\0';
+  g_prev_link = 0xFFU;
+  g_prev_v_str[0] = '\0';
+  g_prev_i_str[0] = '\0';
+  g_prev_bar_v = 0xFFFFU;
+  g_prev_bar_i = 0xFFFFU;
+  g_prev_p_str[0] = '\0';
+  g_prev_t_str[0] = '\0';
+  g_prev_t_hot = 0xFFU;
+  g_last_badge = 0xFFU;
+  g_last_mode_hash = 0xFFU;
+  g_last_uset_hash = 0xFFFFFFFFUL;
+  g_last_iset_hash = 0xFFFFFFFFUL;
+  g_last_opt_hash = 0xFFU;
+  g_last_footer_mode = 0xFFU;
+  g_scope_bg_ready = 0U;
+  g_last_scope_max_v = 0UL;
+  g_last_scope_max_i = 0UL;
+}
+
+static void fmt_u32_fixed(char *dst, uint32_t v, uint8_t digits) {
+  for (uint8_t i = digits; i > 0U; i--) {
+    dst[i - 1U] = (char)('0' + (v % 10U));
+    v /= 10U;
+  }
+  dst[digits] = '\0';
+}
+
+static void fmt_signed_4(char *dst, int32_t v) {
+  uint32_t mag;
+  if (v < 0L) {
+    dst[0] = '-';
+    mag = (uint32_t)(-v);
+  } else {
+    dst[0] = '+';
+    mag = (uint32_t)v;
+  }
+  if (mag > 999UL) {
+    mag = 999UL;
+  }
+  fmt_u32_fixed(&dst[1], mag, 3U);
+}
+
+static void fmt_2_2(char *dst, int32_t milli, char unit) {
+  uint32_t centi;
+  if (milli < 0L) {
+    milli = 0L;
+  }
+  centi = (uint32_t)((milli + 5L) / 10L);
+  if (centi > 9999UL) {
+    centi = 9999UL;
+  }
+  dst[0] = (char)('0' + ((centi / 1000UL) % 10UL));
+  dst[1] = (char)('0' + ((centi / 100UL) % 10UL));
+  dst[2] = '.';
+  dst[3] = (char)('0' + ((centi / 10UL) % 10UL));
+  dst[4] = (char)('0' + (centi % 10UL));
+  if (unit != '\0') {
+    dst[5] = unit;
+    dst[6] = '\0';
+  } else {
+    dst[5] = '\0';
+  }
+}
+
+static void fmt_1_2_aligned(char *dst, int32_t milli, char unit) {
+  uint32_t centi;
+  if (milli < 0L) {
+    milli = 0L;
+  }
+  centi = (uint32_t)((milli + 5L) / 10L);
+  if (centi > 999UL) {
+    centi = 999UL;
+  }
+  dst[0] = ' ';
+  dst[1] = (char)('0' + ((centi / 100UL) % 10UL));
+  dst[2] = '.';
+  dst[3] = (char)('0' + ((centi / 10UL) % 10UL));
+  dst[4] = (char)('0' + (centi % 10UL));
+  if (unit != '\0') {
+    dst[5] = unit;
+    dst[6] = '\0';
+  } else {
+    dst[5] = '\0';
+  }
+}
+
+static void fmt_tenths(char *dst, int32_t tenths, uint8_t int_digits, char unit) {
+  uint8_t pos = 0U;
+  uint32_t mag;
+  uint32_t div = 1UL;
+
+  if ((int_digits == 2U) && (tenths < 0L)) {
+    int32_t neg = -tenths;
+    if (neg > 99L) {
+      neg = 99L;
+    }
+    dst[0] = '-';
+    dst[1] = (char)('0' + (neg / 10L));
+    dst[2] = '.';
+    dst[3] = (char)('0' + (neg % 10L));
+    dst[4] = unit;
+    dst[5] = '\0';
+    return;
+  }
+
+  if (tenths < 0L) {
+    tenths = 0L;
+  }
+  mag = (uint32_t)tenths;
+
+  for (uint8_t i = 0U; i < int_digits; i++) {
+    div *= 10UL;
+  }
+  if (mag >= (div * 10UL)) {
+    mag = (div * 10UL) - 1UL;
+  }
+
+  for (uint8_t i = 0U; i < int_digits; i++) {
+    dst[pos++] = (char)('0' + ((mag / div) % 10UL));
+    div /= 10UL;
+  }
+  dst[pos++] = '.';
+  dst[pos++] = (char)('0' + (mag % 10UL));
+  dst[pos++] = unit;
+  dst[pos] = '\0';
+}
+
+static void fmt_temp_deg(char *dst, int32_t temp_dc) {
+  if (temp_dc < 0L) {
+    int32_t neg = -temp_dc;
+    if (neg > 99L) {
+      neg = 99L;
+    }
+    dst[0] = '-';
+    dst[1] = (char)('0' + (neg / 10L));
+    dst[2] = '.';
+    dst[3] = (char)('0' + (neg % 10L));
+    dst[4] = '\x7F';
+    dst[5] = 'C';
+    dst[6] = '\0';
+    return;
+  }
+  if (temp_dc > 999L) {
+    temp_dc = 999L;
+  }
+  dst[0] = (char)('0' + ((temp_dc / 100L) % 10L));
+  dst[1] = (char)('0' + ((temp_dc / 10L) % 10L));
+  dst[2] = '.';
+  dst[3] = (char)('0' + (temp_dc % 10L));
+  dst[4] = '\x7F';
+  dst[5] = 'C';
+  dst[6] = '\0';
+}
+
+static const char *prot_name(uint8_t code) {
+  switch (code) {
+    case 1U: return "OVP";
+    case 2U: return "OCP";
+    case 3U: return "OPP";
+    case 4U: return "OTP";
+    case 5U: return "SCP";
+    default: return "OK";
+  }
+}
+
+static void draw_big_diff(uint16_t x, uint16_t y, const char *cur, char *prev,
+                          uint16_t fg, uint16_t bg) {
+  uint16_t cx = x;
+  for (uint8_t i = 0U; i < 5U; i++) {
+    char c = cur[i];
+    uint16_t adv = (c == '.') ? 8U : 24U;
+    if (prev[i] != c) {
+      lcd_draw_big_char(cx, y, c, fg, bg);
+      prev[i] = c;
+    }
+    cx = (uint16_t)(cx + adv);
+  }
+  prev[5] = '\0';
+}
+
+static void draw_bar(uint16_t y, int32_t val, int32_t max_val, uint16_t *prev_w,
+                     uint16_t fg, uint16_t track) {
+  uint16_t fill = 0U;
+  if (val > 0L && max_val > 0L) {
+    uint32_t fw = ((uint32_t)val * BAR_W) / (uint32_t)max_val;
+    if (fw > BAR_W) {
+      fw = BAR_W;
+    }
+    fill = (uint16_t)fw;
+  }
+  if (fill == *prev_w) {
+    return;
+  }
+  if (fill > 0U) {
+    lcd_fill_rect(BAR_X, y, fill, BAR_H, fg);
+  }
+  if (fill < BAR_W) {
+    lcd_fill_rect((uint16_t)(BAR_X + fill), y, (uint16_t)(BAR_W - fill), BAR_H, track);
+  }
+  *prev_w = fill;
+}
+
+static void draw_keycap(uint16_t x, uint16_t y, const char *key, uint16_t kw,
+                        const char *lbl) {
+  lcd_fill_round_rect(x, y, kw, 13U, 2U, COLOR_PANEL_ALT);
+  lcd_draw_round_rect(x, y, kw, 13U, 2U, COLOR_BORDER);
+  lcd_draw_ui_str((uint16_t)(x + 3U), (uint16_t)(y + 1U), key, COLOR_AMBER, COLOR_PANEL_ALT);
+  lcd_draw_ui_str((uint16_t)(x + kw + 2U), (uint16_t)(y + 1U), lbl, COLOR_MUTED, COLOR_BG);
+}
+
+void ui_init(void) {
+  for (uint16_t i = 0U; i < SCOPE_LEN; i++) {
+    g_scope_v[i] = 0U;
+    g_scope_i[i] = 0U;
+    g_prev_yv0[i] = 0xFFU;
+    g_prev_yv1[i] = 0xFFU;
+    g_prev_yi0[i] = 0xFFU;
+    g_prev_yi1[i] = 0xFFU;
+  }
+  ui_reset_caches();
+  g_scope_head = 0U;
+  g_scope_filled = 0U;
+  g_scope_tick = 0U;
+}
+
+void ui_scope_push(int32_t vout_mv, int32_t iout_ma) {
+  uint16_t v = (vout_mv > 0L) ? ((vout_mv > 38000L) ? 38000U : (uint16_t)vout_mv) : 0U;
+  uint16_t a = (iout_ma > 0L) ? ((iout_ma > 10000L) ? 10000U : (uint16_t)iout_ma) : 0U;
+
+  g_scope_v[g_scope_head] = v;
+  g_scope_i[g_scope_head] = a;
+  g_scope_head++;
+  if (g_scope_head >= SCOPE_LEN) {
+    g_scope_head = 0U;
+    g_scope_filled = 1U;
+  }
+  g_scope_tick++;
+}
+
+static void scope_erase_span(uint16_t x, uint8_t y0, uint8_t y1) {
+  if (y0 == 0xFFU || y1 < y0) {
+    return;
+  }
+  lcd_fill_rect(x, (uint16_t)(SCOPE_Y + y0), 2U, (uint16_t)(y1 - y0 + 1U), COLOR_PANEL);
+  if ((y0 <= 28U) && (y1 >= 28U)) {
+    lcd_fill_rect(x, (uint16_t)(SCOPE_Y + 28U), 2U, 1U, COLOR_GRID);
+  }
+  if ((y0 <= 44U) && (y1 >= 44U)) {
+    lcd_fill_rect(x, (uint16_t)(SCOPE_Y + 44U), 2U, 1U, COLOR_GRID);
+  }
+  if ((y0 <= 60U) && (y1 >= 60U)) {
+    lcd_fill_rect(x, (uint16_t)(SCOPE_Y + 60U), 2U, 1U, COLOR_GRID);
+  }
+}
+
+static void ui_draw_scope(void) {
+  uint32_t max_v = 5000UL;
+  uint32_t max_i = 1000UL;
+  uint16_t count = (g_scope_filled != 0U) ? SCOPE_LEN : g_scope_head;
+  uint16_t start = (g_scope_filled != 0U) ? g_scope_head : 0U;
+  uint8_t prev_col_yv = 0U;
+  uint8_t prev_col_yi = 0U;
+
+  /* Auto-scale Y range */
+  for (uint16_t n = 0U; n < count; n++) {
+    uint16_t idx = (uint16_t)((start + n) % SCOPE_LEN);
+    if ((uint32_t)g_scope_v[idx] > max_v) {
+      max_v = (uint32_t)g_scope_v[idx];
+    }
+    if ((uint32_t)g_scope_i[idx] > max_i) {
+      max_i = (uint32_t)g_scope_i[idx];
+    }
+  }
+  max_v = max_v + (max_v / 10UL);
+  max_i = max_i + (max_i / 10UL);
+
+  /* Draw background, legend title & gridlines once */
+  if (g_scope_bg_ready == 0U) {
+    lcd_fill_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_PANEL);
+    lcd_draw_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_BORDER);
+    lcd_draw_ui_str(120U, SCOPE_Y, "LIVE SCOPE", COLOR_MUTED, COLOR_PANEL);
+    lcd_draw_hline(SCOPE_X, (uint16_t)(SCOPE_Y + 28U), SCOPE_W, COLOR_GRID);
+    lcd_draw_hline(SCOPE_X, (uint16_t)(SCOPE_Y + 44U), SCOPE_W, COLOR_GRID);
+    lcd_draw_hline(SCOPE_X, (uint16_t)(SCOPE_Y + 60U), SCOPE_W, COLOR_GRID);
+    for (uint16_t i = 0U; i < SCOPE_LEN; i++) {
+      g_prev_yv0[i] = 0xFFU;
+      g_prev_yv1[i] = 0xFFU;
+      g_prev_yi0[i] = 0xFFU;
+      g_prev_yi1[i] = 0xFFU;
+    }
+    g_last_scope_max_v = 0UL;
+    g_last_scope_max_i = 0UL;
+    g_scope_bg_ready = 1U;
+  }
+
+  /* Update cached Y-axis max-scale labels only when auto-range changes */
+  if ((max_v != g_last_scope_max_v) || (max_i != g_last_scope_max_i)) {
+    char sbuf[12];
+    fmt_tenths(sbuf, (int32_t)((max_v + 50UL) / 100UL), 2U, 'V');
+    lcd_draw_ui_str(12U, SCOPE_Y, sbuf, COLOR_CYAN, COLOR_PANEL);
+    fmt_tenths(sbuf, (int32_t)((max_i + 50UL) / 100UL), 1U, 'A');
+    lcd_draw_ui_str(274U, SCOPE_Y, sbuf, COLOR_GREEN, COLOR_PANEL);
+    g_last_scope_max_v = max_v;
+    g_last_scope_max_i = max_i;
+  }
+
+  /* Active trace maps into y_off = 14..75 (62 px vertical range) with connected spans */
+  for (uint16_t n = 0U; n < count; n++) {
+    uint16_t col = (uint16_t)(SCOPE_LEN - count + n);
+    uint16_t idx = (uint16_t)((start + n) % SCOPE_LEN);
+    uint16_t x = (uint16_t)(SCOPE_X + (col * 2U));
+    uint8_t yv = (uint8_t)(SCOPE_H - 3U - (((uint32_t)g_scope_v[idx] * (SCOPE_H - 17U)) / max_v));
+    uint8_t yi = (uint8_t)(SCOPE_H - 3U - (((uint32_t)g_scope_i[idx] * (SCOPE_H - 17U)) / max_i));
+    uint8_t pyv = (n == 0U) ? yv : prev_col_yv;
+    uint8_t pyi = (n == 0U) ? yi : prev_col_yi;
+    uint8_t nyv0 = (yv < pyv) ? yv : pyv;
+    uint8_t nyv1 = (yv > pyv) ? yv : pyv;
+    uint8_t nyi0 = (yi < pyi) ? yi : pyi;
+    uint8_t nyi1 = (yi > pyi) ? yi : pyi;
+
+    prev_col_yv = yv;
+    prev_col_yi = yi;
+
+    if (nyv1 == nyv0) {
+      nyv1 = (uint8_t)(nyv0 + 1U);
+    }
+    if (nyi1 == nyi0) {
+      nyi1 = (uint8_t)(nyi0 + 1U);
+    }
+
+    if ((g_prev_yv0[col] == nyv0) && (g_prev_yv1[col] == nyv1) &&
+        (g_prev_yi0[col] == nyi0) && (g_prev_yi1[col] == nyi1)) {
+      continue;
+    }
+
+    scope_erase_span(x, g_prev_yi0[col], g_prev_yi1[col]);
+    scope_erase_span(x, g_prev_yv0[col], g_prev_yv1[col]);
+
+    lcd_fill_rect(x, (uint16_t)(SCOPE_Y + nyi0), 2U, (uint16_t)(nyi1 - nyi0 + 1U), COLOR_GREEN);
+    lcd_fill_rect(x, (uint16_t)(SCOPE_Y + nyv0), 2U, (uint16_t)(nyv1 - nyv0 + 1U), COLOR_CYAN);
+
+    g_prev_yv0[col] = nyv0;
+    g_prev_yv1[col] = nyv1;
+    g_prev_yi0[col] = nyi0;
+    g_prev_yi1[col] = nyi1;
+  }
+}
+
+void ui_draw_static(const ui_ctx_t *ctx) {
+  (void)ctx;
+  ui_reset_caches();
+
+  lcd_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
+
+  /* Header Bar */
+  lcd_fill_rect(0U, 0U, LCD_WIDTH, 23U, COLOR_HEADER);
+  lcd_draw_hline(0U, 23U, LCD_WIDTH, COLOR_BORDER);
+  lcd_draw_hline(0U, 23U, 146U, COLOR_CYAN_DIM);
+  lcd_draw_med_str(8U, 4U, "OpenIPS3608", COLOR_WHITE, COLOR_HEADER);
+  lcd_draw_ui_str(152U, 6U, "IN ", COLOR_MUTED, COLOR_HEADER);
+  lcd_draw_ui_str(278U, 6U, "v1.0", COLOR_CYAN, COLOR_HEADER);
+
+  /* Left Telemetry Card */
+  lcd_fill_round_rect(4U, 28U, 186U, 106U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(4U, 28U, 186U, 106U, 4U, COLOR_BORDER);
+
+  lcd_fill_rect(8U, 34U, 3U, 30U, COLOR_CYAN);
+  lcd_draw_med_str(128U, 47U, "V", COLOR_CYAN, COLOR_PANEL);
+  lcd_draw_ui_str(148U, 36U, "OUT", COLOR_MUTED, COLOR_PANEL);
+
+  lcd_fill_rect(8U, 74U, 3U, 30U, COLOR_GREEN);
+  lcd_draw_med_str(128U, 87U, "A", COLOR_GREEN, COLOR_PANEL);
+  lcd_draw_ui_str(148U, 76U, "CUR", COLOR_MUTED, COLOR_PANEL);
+
+  lcd_draw_hline(10U, 113U, 174U, COLOR_GRID);
+  lcd_fill_rect(8U, 117U, 3U, 13U, COLOR_AMBER);
+
+  /* Right Control Card */
+  lcd_fill_round_rect(194U, 28U, 122U, 106U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(194U, 28U, 122U, 106U, 4U, COLOR_BORDER);
+
+  /* Lower Card Frame (Scope / Menu / Pulser) */
+  lcd_fill_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_BORDER);
+
+  /* Footer background */
+  lcd_fill_rect(0U, 224U, LCD_WIDTH, 16U, COLOR_BG);
+}
+
+void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx) {
+  static const char *k_step_lbl[3] = {"ST:1.00", "ST:0.10", "ST:0.01"};
+  static const uint16_t k_cursor_x[3] = {265U, 281U, 289U};
+  char buf[16];
+  const ips_state_t *st = ips_protocol_state();
+  int32_t vset_mv = ips_protocol_target_v_mv();
+  int32_t iset_ma = ips_protocol_target_a_ma();
+  uint8_t usb_cfg = usb_cdc_is_configured();
+  uint8_t out_on = st->output_on;
+  uint8_t prot = st->protection;
+  uint8_t pls_run = pulser_is_running();
+  uint8_t step_i = (uint8_t)(ctx->step_idx % 3U);
+
+  /* Header IN voltage (cached) */
+  fmt_tenths(buf, (tel->vin_mv + 50L) / 100L, 2U, 'V');
+  if (ui_str_eq(buf, g_prev_vin_str) == 0U) {
+    lcd_draw_ui_str(176U, 6U, buf, COLOR_AMBER, COLOR_HEADER);
+    ui_str_copy(g_prev_vin_str, buf, (uint8_t)sizeof(g_prev_vin_str));
+  }
+
+  /* Header link pill (cached) */
+  {
+    uint8_t link = (st->connected != 0U) ? 2U : ((usb_cfg != 0U) ? 1U : 0U);
+    if (link != g_prev_link) {
+      lcd_fill_round_rect(224U, 4U, 36U, 15U, 3U, COLOR_PANEL_ALT);
+      lcd_draw_round_rect(224U, 4U, 36U, 15U, 3U,
+                          (link == 2U) ? COLOR_GREEN : ((link == 1U) ? COLOR_CYAN : COLOR_BORDER));
+      lcd_draw_ui_str(230U, 6U,
+                      (link == 2U) ? "PC " : ((link == 1U) ? "USB" : "---"),
+                      (link == 2U) ? COLOR_GREEN : ((link == 1U) ? COLOR_CYAN : COLOR_MUTED),
+                      COLOR_PANEL_ALT);
+      g_prev_link = link;
+    }
+  }
+
+  /* Left Card: Big AA digits, bars, Power & Temp (standby zeroing when OFF) */
+  {
+    int32_t disp_v = ((out_on == 0U) && (tel->vout_mv < 250L)) ? 0L : tel->vout_mv;
+    int32_t disp_p = ((out_on == 0U) && (disp_v == 0L)) ? 0L : tel->power_mw;
+    uint8_t t_hot = (tel->temp_dc >= 550L) ? 1U : 0U;
+
+    fmt_2_2(buf, disp_v, '\0');
+    draw_big_diff(18U, 33U, buf, g_prev_v_str, COLOR_CYAN, COLOR_PANEL);
+    draw_bar(67U, disp_v, 36000L, &g_prev_bar_v, COLOR_CYAN, COLOR_CYAN_DIM);
+
+    fmt_1_2_aligned(buf, tel->iout_ma, '\0');
+    draw_big_diff(18U, 73U, buf, g_prev_i_str, COLOR_GREEN, COLOR_PANEL);
+    draw_bar(107U, tel->iout_ma, 8200L, &g_prev_bar_i, COLOR_GREEN, COLOR_GREEN_DIM);
+
+    fmt_tenths(buf, (disp_p + 50L) / 100L, 3U, 'W');
+    if (ui_str_eq(buf, g_prev_p_str) == 0U) {
+      lcd_draw_med_str(16U, 116U, buf, COLOR_AMBER, COLOR_PANEL);
+      ui_str_copy(g_prev_p_str, buf, (uint8_t)sizeof(g_prev_p_str));
+    }
+
+    fmt_temp_deg(buf, tel->temp_dc);
+    if ((ui_str_eq(buf, g_prev_t_str) == 0U) || (t_hot != g_prev_t_hot)) {
+      lcd_draw_med_str(108U, 116U, buf, (t_hot != 0U) ? COLOR_AMBER : COLOR_WHITE, COLOR_PANEL);
+      ui_str_copy(g_prev_t_str, buf, (uint8_t)sizeof(g_prev_t_str));
+      g_prev_t_hot = t_hot;
+    }
+  }
+
+  /* Right Card: Status Pill (cached) */
+  {
+    uint8_t badge = (uint8_t)((prot << 1) | (out_on & 1U));
+    if (badge != g_last_badge) {
+      if (prot != 0U) {
+        const char *pn = prot_name(prot);
+        lcd_fill_round_rect(200U, 33U, 110U, 24U, 4U, COLOR_RED);
+        lcd_draw_med_str(237U, 37U, pn, COLOR_WHITE, COLOR_RED);
+      } else if (out_on != 0U) {
+        lcd_fill_round_rect(200U, 33U, 110U, 24U, 4U, COLOR_SAFE_OK);
+        lcd_fill_round_rect(218U, 41U, 8U, 8U, 2U, COLOR_WHITE);
+        lcd_draw_med_str(246U, 37U, "ON", COLOR_WHITE, COLOR_SAFE_OK);
+      } else {
+        lcd_fill_round_rect(200U, 33U, 110U, 24U, 4U, COLOR_OFF_BG);
+        lcd_draw_round_rect(200U, 33U, 110U, 24U, 4U, COLOR_BORDER);
+        lcd_draw_med_str(237U, 37U, "OFF", COLOR_AMBER, COLOR_OFF_BG);
+      }
+      g_last_badge = badge;
+    }
+  }
+
+  /* Right Card: Mode & State Micro-Pills (cached) */
+  {
+    uint8_t src = (pls_run != 0U) ? 3U : ((st->connected != 0U) ? 2U : ((usb_cfg != 0U) ? 1U : 0U));
+    uint8_t mhash = (uint8_t)((st->mode_cv != 0U ? 1U : 0U) | (src << 1));
+    if (mhash != g_last_mode_hash) {
+      uint16_t mcol = (st->mode_cv != 0U) ? COLOR_CYAN : COLOR_AMBER;
+      const char *slbl = "LOCAL";
+      uint16_t scol = COLOR_MUTED;
+      uint16_t sbdr = COLOR_BORDER;
+      uint16_t sx = 259U;
+
+      lcd_fill_round_rect(200U, 61U, 44U, 15U, 3U, COLOR_PANEL_ALT);
+      lcd_draw_round_rect(200U, 61U, 44U, 15U, 3U, mcol);
+      lcd_draw_ui_str(214U, 63U, (st->mode_cv != 0U) ? "CV" : "CC", mcol, COLOR_PANEL_ALT);
+
+      if (src == 3U) {
+        slbl = "PULSER";
+        scol = COLOR_AMBER;
+        sbdr = COLOR_AMBER;
+        sx = 255U;
+      } else if (src == 2U) {
+        slbl = "PC";
+        scol = COLOR_GREEN;
+        sbdr = COLOR_GREEN;
+        sx = 271U;
+      } else if (src == 1U) {
+        slbl = "USB";
+        scol = COLOR_CYAN;
+        sbdr = COLOR_CYAN;
+        sx = 267U;
+      }
+      lcd_fill_round_rect(248U, 61U, 62U, 15U, 3U, COLOR_PANEL_ALT);
+      lcd_draw_round_rect(248U, 61U, 62U, 15U, 3U, sbdr);
+      lcd_draw_ui_str(sx, 63U, slbl, scol, COLOR_PANEL_ALT);
+      g_last_mode_hash = mhash;
+    }
+  }
+
+  /* Right Card: U-SET row with active highlight + digit cursor (cached) */
+  {
+    uint8_t act = (ctx->active_field == 0U) ? 1U : 0U;
+    uint32_t uhash = ((uint32_t)(vset_mv & 0xFFFFFUL)) |
+                     ((uint32_t)act << 20) |
+                     ((uint32_t)step_i << 21);
+    if (uhash != g_last_uset_hash) {
+      uint16_t rbg = (act != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
+      fmt_2_2(buf, vset_mv, 'V');
+      lcd_fill_round_rect(199U, 80U, 112U, 17U, 3U, rbg);
+      if (act != 0U) {
+        lcd_fill_rect(200U, 82U, 2U, 13U, COLOR_CYAN);
+      }
+      lcd_draw_ui_str(205U, 82U, "U", (act != 0U) ? COLOR_CYAN : COLOR_MUTED, rbg);
+      lcd_draw_ui_str(257U, 82U, buf, (act != 0U) ? COLOR_CYAN : COLOR_WHITE, rbg);
+      if (act != 0U) {
+        lcd_fill_rect(k_cursor_x[step_i], 94U, 8U, 2U, COLOR_CYAN);
+      }
+      g_last_uset_hash = uhash;
+    }
+  }
+
+  /* Right Card: I-SET row with active highlight + digit cursor (cached) */
+  {
+    uint8_t act = (ctx->active_field == 1U) ? 1U : 0U;
+    uint32_t ihash = ((uint32_t)(iset_ma & 0xFFFFFUL)) |
+                     ((uint32_t)act << 20) |
+                     ((uint32_t)step_i << 21);
+    if (ihash != g_last_iset_hash) {
+      uint16_t rbg = (act != 0U) ? COLOR_SEL_GREEN : COLOR_PANEL;
+      fmt_1_2_aligned(buf, iset_ma, 'A');
+      lcd_fill_round_rect(199U, 99U, 112U, 17U, 3U, rbg);
+      if (act != 0U) {
+        lcd_fill_rect(200U, 101U, 2U, 13U, COLOR_GREEN);
+      }
+      lcd_draw_ui_str(205U, 101U, "I", (act != 0U) ? COLOR_GREEN : COLOR_MUTED, rbg);
+      lcd_draw_ui_str(257U, 101U, buf, (act != 0U) ? COLOR_GREEN : COLOR_WHITE, rbg);
+      if (act != 0U) {
+        lcd_fill_rect(k_cursor_x[step_i], 113U, 8U, 2U, COLOR_GREEN);
+      }
+      g_last_iset_hash = ihash;
+    }
+  }
+
+  /* Right Card: Step & Buzzer row (cached) */
+  {
+    uint8_t ohash = (uint8_t)((step_i << 1) | (st->buzzer != 0U ? 1U : 0U));
+    if (ohash != g_last_opt_hash) {
+      lcd_draw_ui_str(201U, 120U, k_step_lbl[step_i], COLOR_AMBER, COLOR_PANEL);
+      lcd_draw_ui_str(277U, 120U, (st->buzzer != 0U) ? "BEEP" : "MUTE", COLOR_MUTED, COLOR_PANEL);
+      g_last_opt_hash = ohash;
+    }
+  }
+
+  /* Lower Panel: Anti-flicker — Menu & Pulser redraw ONLY when panel_dirty is set */
+  if (ctx->view_mode == UI_VIEW_SCOPE) {
+    if ((g_scope_tick & 1U) == 0U) {
+      ui_draw_scope();
+    }
+  } else if (ctx->view_mode == UI_VIEW_MENU) {
+    if (ctx->panel_dirty != 0U) {
+      ui_draw_menu(ctx);
+      ctx->panel_dirty = 0U;
+    }
+  } else if (ctx->view_mode == UI_VIEW_PULSER) {
+    if (ctx->panel_dirty != 0U) {
+      ui_draw_pulser(ctx);
+      ctx->panel_dirty = 0U;
+    }
+  }
+
+  /* Footer: diagnostics or keycap pills */
+  if (ctx->diag_enabled != 0U) {
+    uint8_t flt = buck_hw_fault_mask();
+    if (g_last_footer_mode != 2U) {
+      lcd_fill_rect(0U, 224U, LCD_WIDTH, 16U, COLOR_BG);
+      g_last_footer_mode = 2U;
+    }
+    lcd_draw_string(4U, 228U, "P:", COLOR_MUTED, COLOR_BG, 1U);
+    fmt_u32_fixed(buf, buck_last_ccr1() % 100000UL, 5U);
+    lcd_draw_string(16U, 228U, buf, COLOR_CYAN, COLOR_BG, 1U);
+    lcd_draw_string(48U, 228U, "/", COLOR_MUTED, COLOR_BG, 1U);
+    fmt_u32_fixed(buf, buck_last_ccr2() % 100000UL, 5U);
+    lcd_draw_string(56U, 228U, buf, COLOR_GREEN, COLOR_BG, 1U);
+
+    lcd_draw_string(96U, 228U, "T:", COLOR_MUTED, COLOR_BG, 1U);
+    fmt_signed_4(buf, buck_last_trim());
+    lcd_draw_string(108U, 228U, buf, COLOR_WHITE, COLOR_BG, 1U);
+
+    lcd_draw_string(142U, 228U, "F:", COLOR_MUTED, COLOR_BG, 1U);
+    buf[0] = ((flt & HW_FLT_OVP_BIT) != 0U) ? 'O' : '-';
+    buf[1] = ((flt & HW_FLT_OCP_BIT) != 0U) ? 'C' : '-';
+    buf[2] = ((flt & HW_FLT_SCP_BIT) != 0U) ? 'S' : '-';
+    buf[3] = '\0';
+    lcd_draw_string(154U, 228U, buf, (flt != 0U) ? COLOR_AMBER : COLOR_GREEN, COLOR_BG, 1U);
+
+    lcd_draw_string(186U, 228U, "USB:", COLOR_MUTED, COLOR_BG, 1U);
+    fmt_u32_fixed(buf, st->rx_packets % 1000UL, 3U);
+    lcd_draw_string(212U, 228U, buf, COLOR_GREEN, COLOR_BG, 1U);
+    lcd_draw_string(232U, 228U, "/", COLOR_MUTED, COLOR_BG, 1U);
+    fmt_u32_fixed(buf, st->tx_packets % 1000UL, 3U);
+    lcd_draw_string(240U, 228U, buf, COLOR_CYAN, COLOR_BG, 1U);
+    lcd_draw_string(270U, 228U, "BACK:M", COLOR_AMBER, COLOR_BG, 1U);
+  } else {
+    uint8_t fmode = (ctx->language == 0U) ? 0U : 1U;
+    if (fmode != g_last_footer_mode) {
+      lcd_fill_rect(0U, 224U, LCD_WIDTH, 16U, COLOR_BG);
+      if (fmode == 0U) {
+        draw_keycap(4U,   225U, "RUN",  30U, "Ein/Aus");
+        draw_keycap(98U,  225U, "V/A",  30U, "Feld");
+        draw_keycap(168U, 225U, "BACK", 38U, "Menue");
+        draw_keycap(254U, 225U, "2s",   22U, "BOOT");
+      } else {
+        draw_keycap(4U,   225U, "RUN",  30U, "On/Off");
+        draw_keycap(94U,  225U, "V/A",  30U, "Field");
+        draw_keycap(174U, 225U, "BACK", 38U, "Menu");
+        draw_keycap(256U, 225U, "2s",   22U, "BOOT");
+      }
+      g_last_footer_mode = fmode;
+    }
+  }
+}
+
+void ui_draw_menu(const ui_ctx_t *ctx) {
+  const uint8_t de = (ctx->language == 0U) ? 1U : 0U;
+  const ips_state_t *st = ips_protocol_state();
+  char preset_lbl[4];
+
+  preset_lbl[0] = 'M';
+  preset_lbl[1] = (char)('1' + (ctx->preset_slot % 6U));
+  preset_lbl[2] = '\0';
+
+  lcd_fill_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_CYAN);
+
+  lcd_draw_ui_str(12U, 141U, (de != 0U) ? "EINSTELLUNGEN" : "SETTINGS", COLOR_CYAN, COLOR_PANEL);
+  lcd_draw_ui_str(212U, 141U, (de != 0U) ? "BACK:Zurueck" : "BACK:Exit   ", COLOR_MUTED, COLOR_PANEL);
+
+  for (uint8_t row = 0U; row < 6U; row++) {
+    uint16_t y = (uint16_t)(154U + (row * 11U));
+    uint8_t sel = (ctx->menu_cursor == row) ? 1U : 0U;
+    uint16_t bg = (sel != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
+    uint16_t fg = (sel != 0U) ? COLOR_WHITE : COLOR_MUTED;
+    const char *lbl = "";
+    const char *val = "";
+
+    lcd_fill_round_rect(10U, y, 300U, 11U, 2U, bg);
+    if (sel != 0U) {
+      lcd_fill_rect(11U, (uint16_t)(y + 1U), 2U, 9U, COLOR_CYAN);
+    }
+
+    switch (row) {
+      case 0U:
+        lbl = "Pulser";
+        val = (de != 0U) ? "[OK=OEFFNEN]" : "[OK=OPEN]";
+        break;
+      case 1U:
+        lbl = (de != 0U) ? "Sprache" : "Language";
+        val = (de != 0U) ? "< DE >" : "< EN >";
+        break;
+      case 2U:
+        lbl = "Buzzer";
+        val = (st->buzzer != 0U) ? ((de != 0U) ? "< EIN >" : "< ON >")
+                                 : ((de != 0U) ? "< AUS >" : "< OFF >");
+        break;
+      case 3U:
+        lbl = (de != 0U) ? "Preset laden" : "Load Preset";
+        val = preset_lbl;
+        break;
+      case 4U:
+        lbl = (de != 0U) ? "Diagnose-Zeile" : "Diagnostics";
+        val = (ctx->diag_enabled != 0U) ? ((de != 0U) ? "< EIN >" : "< ON >")
+                                        : ((de != 0U) ? "< AUS >" : "< OFF >");
+        break;
+      default:
+        lbl = "USB-Bootloader";
+        val = (de != 0U) ? "[OK=START]" : "[OK=ENTER]";
+        break;
+    }
+
+    lcd_draw_ui_str(20U, y, lbl, fg, bg);
+    lcd_draw_ui_str(208U, y, val, (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
+  }
+}
+
+void ui_draw_pulser(const ui_ctx_t *ctx) {
+  const uint8_t de = (ctx->language == 0U) ? 1U : 0U;
+  const pulser_cfg_t *pc = pulser_config();
+  uint8_t running = pulser_is_running();
+  char vbuf[16];
+  char abuf[16];
+  char rbuf[16];
+  char fbuf[16];
+
+  fmt_2_2(vbuf, pc->v_mv, 'V');
+  fmt_1_2_aligned(abuf, pc->a_ma, 'A');
+  fmt_tenths(rbuf, (int32_t)(pc->rise_ms / 100UL), 2U, 's');
+  fmt_tenths(fbuf, (int32_t)(pc->fall_ms / 100UL), 2U, 's');
+
+  lcd_fill_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(4U, 138U, 312U, 84U, 4U, (running != 0U) ? COLOR_AMBER : COLOR_GREEN);
+
+  lcd_draw_ui_str(12U, 141U, "PULSER", COLOR_CYAN, COLOR_PANEL);
+  if (running != 0U) {
+    lcd_fill_round_rect(70U, 140U, 46U, 13U, 2U, COLOR_AMBER);
+    lcd_draw_ui_str(73U, 141U, (de != 0U) ? "AKTIV" : " RUN ", COLOR_BG, COLOR_AMBER);
+  }
+  lcd_draw_ui_str(140U, 141U, "RUN:Start  BACK:Scope", COLOR_MUTED, COLOR_PANEL);
+
+  for (uint8_t row = 0U; row < 5U; row++) {
+    uint16_t y = (uint16_t)(155U + (row * 12U));
+    uint8_t sel = (ctx->pulser_cursor == row) ? 1U : 0U;
+    uint16_t bg = (sel != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
+    uint16_t fg = (sel != 0U) ? COLOR_WHITE : COLOR_MUTED;
+    const char *lbl = "";
+    const char *val = "";
+
+    lcd_fill_round_rect(10U, y, 300U, 12U, 2U, bg);
+    if (sel != 0U) {
+      lcd_fill_rect(11U, (uint16_t)(y + 1U), 2U, 10U, (running != 0U) ? COLOR_AMBER : COLOR_GREEN);
+    }
+
+    switch (row) {
+      case 0U:
+        lbl = (de != 0U) ? "Wellenform" : "Waveform";
+        val = (pc->waveform == 0U)
+                ? ((de != 0U) ? "< RAMPE >" : "< RAMP >")
+                : ((de != 0U) ? "< RECHTECK >" : "< SQUARE >");
+        break;
+      case 1U:
+        lbl = (de != 0U) ? "Spannung" : "Voltage";
+        val = vbuf;
+        break;
+      case 2U:
+        lbl = (de != 0U) ? "Strom" : "Current";
+        val = abuf;
+        break;
+      case 3U:
+        lbl = (de != 0U) ? "Anstieg / Puls" : "Rise / Pulse";
+        val = rbuf;
+        break;
+      default:
+        lbl = (de != 0U) ? "Abfall / Pause" : "Fall / Pause";
+        val = fbuf;
+        break;
+    }
+
+    lcd_draw_ui_str(20U, y, lbl, fg, bg);
+    lcd_draw_ui_str(208U, y, val, (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
+  }
+}
