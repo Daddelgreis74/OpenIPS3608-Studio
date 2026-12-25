@@ -2,6 +2,7 @@
 #include "at32f415_regs.h"
 #include "system_at32f415.h"
 #include "lcd_st7789.h"
+#include "pulser.h"
 #include "sw3518.h"
 #include "usb_cdc.h"
 
@@ -40,6 +41,7 @@
 #define REG_MAX_CURRENT     0xE3U
 #define REG_USB_STATUS      0xE4U
 #define REG_USB_CTRL        0xE5U
+#define REG_PULSER_CTRL     0xE6U
 #define REG_ALL             0xFFU
 
 /* Pre-encoded IEEE-754 float32 constants */
@@ -89,6 +91,7 @@ static int32_t g_lvp_mv      = 0L;
 static int32_t g_preset_v_mv[6] = {3300L, 5000L, 9000L, 12000L, 15000L, 20000L};
 static int32_t g_preset_a_ma[6] = {1000L, 2000L, 1500L, 2000L, 2000L, 3000L};
 static uint8_t g_settings_dirty = 0U;
+static uint8_t g_pulser_ui_dirty = 0U;
 
 /* Accumulated energy in micro-Ah / micro-Wh (32-bit safe) */
 static uint32_t g_uah_accum = 0UL;
@@ -179,6 +182,35 @@ static void send_usb_status_frame(void) {
   send_frame(CMD_READ, REG_USB_STATUS, buf, 14U);
 }
 
+static void send_pulser_status_frame(void) {
+  const pulser_cfg_t *pc = pulser_config();
+  uint8_t buf[16];
+  uint16_t v_mv = (pc->v_mv > 0L) ? ((pc->v_mv > 36000L) ? 36000U : (uint16_t)pc->v_mv) : 0U;
+  uint16_t a_ma = (pc->a_ma > 0L) ? ((pc->a_ma > 8200L) ? 8200U : (uint16_t)pc->a_ma) : 0U;
+  uint16_t rise = (pc->rise_ms > 60000UL) ? 60000U : (uint16_t)pc->rise_ms;
+  uint16_t fall = (pc->fall_ms > 60000UL) ? 60000U : (uint16_t)pc->fall_ms;
+  uint16_t cyc  = (pc->cycles > 999U) ? 999U : pc->cycles;
+  uint16_t cur  = (pulser_cycle() > 65535UL) ? 65535U : (uint16_t)pulser_cycle();
+
+  buf[0]  = pulser_is_running();
+  buf[1]  = (pc->waveform != 0U) ? 1U : 0U;
+  buf[2]  = (uint8_t)(((pc->auto_off != 0U) ? 1U : 0U) | ((pc->beep != 0U) ? 2U : 0U));
+  buf[3]  = pulser_last_out_on();
+  buf[4]  = (uint8_t)(v_mv & 0xFFU);
+  buf[5]  = (uint8_t)(v_mv >> 8);
+  buf[6]  = (uint8_t)(a_ma & 0xFFU);
+  buf[7]  = (uint8_t)(a_ma >> 8);
+  buf[8]  = (uint8_t)(rise & 0xFFU);
+  buf[9]  = (uint8_t)(rise >> 8);
+  buf[10] = (uint8_t)(fall & 0xFFU);
+  buf[11] = (uint8_t)(fall >> 8);
+  buf[12] = (uint8_t)(cyc & 0xFFU);
+  buf[13] = (uint8_t)(cyc >> 8);
+  buf[14] = (uint8_t)(cur & 0xFFU);
+  buf[15] = (uint8_t)(cur >> 8);
+  send_frame(CMD_READ, REG_PULSER_CTRL, buf, 16U);
+}
+
 static int32_t disp_vout_mv(const telemetry_t *tel) {
   return ((g_state.output_on == 0U) && (tel->vout_mv < 250L)) ? 0L : tel->vout_mv;
 }
@@ -264,9 +296,10 @@ static void handle_frame(uint8_t cmd, uint8_t reg, const uint8_t *data, uint8_t 
   if (cmd == CMD_READ) {
     switch (reg) {
       case REG_MODEL:       send_str_frame(reg, "IPS3608"); break;
-      case REG_SERIAL:      send_str_frame(reg, "OPENFW-114"); break;
-      case REG_FIRMWARE:    send_str_frame(reg, "OpenFW 1.1.4"); break;
+      case REG_SERIAL:      send_str_frame(reg, "OPENFW-115"); break;
+      case REG_FIRMWARE:    send_str_frame(reg, "OpenFW 1.1.5"); break;
       case REG_USB_STATUS:  send_usb_status_frame(); break;
+      case REG_PULSER_CTRL: send_pulser_status_frame(); break;
       case REG_MAX_VOLTAGE: send_u32_le_frame(CMD_READ, reg, F32_36_0); break;
       case REG_MAX_CURRENT: send_u32_le_frame(CMD_READ, reg, F32_8_2); break;
       case REG_INPUT_VOLTAGE: send_u32_le_frame(CMD_READ, reg, milli_to_f32_bits(tel->vin_mv)); break;
@@ -375,6 +408,10 @@ static void handle_frame(uint8_t cmd, uint8_t reg, const uint8_t *data, uint8_t 
       }
       send_frame(cmd, reg, data, 1U);
     } else if ((reg == REG_OUTPUT_STATE) && (len >= 1U)) {
+      if (pulser_is_running() != 0U) {
+        pulser_stop();
+        g_pulser_ui_dirty = 1U;
+      }
       ips_protocol_set_output((data[0] != 0U) ? 1U : 0U);
       send_frame(cmd, REG_OUTPUT_STATE, &g_state.output_on, 1U);
     } else if ((reg == REG_USB_CTRL) && (len >= 1U)) {
@@ -388,6 +425,36 @@ static void handle_frame(uint8_t cmd, uint8_t reg, const uint8_t *data, uint8_t 
       }
       sw3518_poll();
       send_usb_status_frame();
+    } else if ((reg == REG_PULSER_CTRL) && (len >= 1U)) {
+      uint8_t action = data[0];
+      pulser_cfg_t *pc = pulser_config();
+      if (len >= 14U) {
+        uint16_t v_mv = (uint16_t)data[4] | ((uint16_t)data[5] << 8);
+        uint16_t a_ma = (uint16_t)data[6] | ((uint16_t)data[7] << 8);
+        uint16_t rise = (uint16_t)data[8] | ((uint16_t)data[9] << 8);
+        uint16_t fall = (uint16_t)data[10] | ((uint16_t)data[11] << 8);
+        uint16_t cyc  = (uint16_t)data[12] | ((uint16_t)data[13] << 8);
+        pc->waveform = (data[1] != 0U) ? 1U : 0U;
+        pc->auto_off = ((data[2] & 0x01U) != 0U) ? 1U : 0U;
+        pc->beep     = ((data[2] & 0x02U) != 0U) ? 1U : 0U;
+        pc->v_mv     = clamp_i32((int32_t)v_mv, 0L, MAX_V_MV);
+        pc->a_ma     = clamp_i32((int32_t)a_ma, 0L, MAX_A_MA);
+        pc->rise_ms  = (rise < 200U) ? 200UL : ((rise > 60000U) ? 60000UL : (uint32_t)rise);
+        pc->fall_ms  = (fall < 200U) ? 200UL : ((fall > 60000U) ? 60000UL : (uint32_t)fall);
+        pc->cycles   = (cyc > 999U) ? 999U : cyc;
+        g_settings_dirty = 1U;
+      }
+      if (action == 1U) {
+        ips_protocol_clear_protection();
+        pulser_start(millis());
+      } else if (action == 0U) {
+        pulser_stop();
+        if (pc->auto_off != 0U) {
+          ips_protocol_set_output(0U);
+        }
+      }
+      g_pulser_ui_dirty = 1U;
+      send_pulser_status_frame();
     } else if ((reg >= 0xC5U && reg <= 0xD0U) && (len >= 4U)) {
       uint8_t idx = (uint8_t)(reg - 0xC5U);
       uint8_t slot = (uint8_t)(idx >> 1);
@@ -632,5 +699,11 @@ void ips_protocol_export_settings(openfw_settings_t *cfg) {
 uint8_t ips_protocol_take_settings_dirty(void) {
   uint8_t d = g_settings_dirty;
   g_settings_dirty = 0U;
+  return d;
+}
+
+uint8_t ips_protocol_take_pulser_dirty(void) {
+  uint8_t d = g_pulser_ui_dirty;
+  g_pulser_ui_dirty = 0U;
   return d;
 }

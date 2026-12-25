@@ -67,6 +67,20 @@ const state = {
     totalCycles: 1,
     autoOff: true
   },
+  hwPulser: {
+    supported: false,
+    running: false,
+    waveform: 'ramp',
+    autoOff: true,
+    beep: true,
+    phaseOn: false,
+    voltage: 1.0,
+    current: 1.5,
+    riseSec: 1.5,
+    fallSec: 1.5,
+    cycles: 0,
+    currentCycle: 0
+  },
 
   // Serial Communication Buffers
   readBuffer: new Uint8Array(0),
@@ -685,6 +699,8 @@ async function disconnectSerial(skipUnlock = false) {
 
   state.connected = false;
   state.connecting = false;
+  state.hwPulser.supported = false;
+  state.hwPulser.running = false;
 
   if (state.webSerialReader) {
     try { await state.webSerialReader.cancel(); } catch (e) {}
@@ -811,9 +827,13 @@ function startPolling() {
 
     if (state.keyLocked) {
       sendFrame(IPS3608Protocol.queryAll(), false);
+      const isOpenFw = String(state.deviceInfo.firmware || '').includes('OpenFW');
       state.usbPollTick = (state.usbPollTick + 1) % 4;
-      if (state.usbPollTick === 0 && (state.activeTab === 'usb' || String(state.deviceInfo.firmware || '').includes('OpenFW'))) {
+      if (state.usbPollTick === 0 && (state.activeTab === 'usb' || isOpenFw)) {
         sendFrame(IPS3608Protocol.queryUsbStatus(), true);
+      }
+      if (isOpenFw && (state.hwPulser.running || state.activeTab === 'pulser' || state.usbPollTick === 2)) {
+        sendFrame(IPS3608Protocol.queryPulserStatus(), true);
       }
     }
 
@@ -977,6 +997,19 @@ function applyTelemetry(data) {
   if (data.usbCharger) {
     state.usbCharger = data.usbCharger;
     updateUsbChargerUI();
+  }
+  if (data.firmware && data.firmware.includes('OpenFW') && !state.hwPulser.supported && state.connected) {
+    sendFrame(IPS3608Protocol.queryPulserStatus(), true);
+  }
+  if (data.pulser) {
+    state.hwPulser = { supported: true, ...data.pulser };
+    if (data.pulser.running && state.automation.active === 'pulser') {
+      if (state.automation.timer) {
+        clearTimeout(state.automation.timer);
+        state.automation.timer = null;
+      }
+      state.automation.active = null;
+    }
   }
 
   updateTelemetryDisplays();
@@ -2076,20 +2109,37 @@ function saveSeqConfig() {
   } catch (e) {}
 }
 
+function getPulserUiConfig() {
+  return {
+    waveform: elements.pulserWaveform ? elements.pulserWaveform.value : 'ramp',
+    voltage: elements.pulserVoltage ? (parseFloat(elements.pulserVoltage.value) || 0) : 1.0,
+    current: elements.pulserCurrent ? (parseFloat(elements.pulserCurrent.value) || 0) : 1.5,
+    riseSec: elements.pulserRise ? (parseFloat(elements.pulserRise.value) || 1.5) : 1.5,
+    fallSec: elements.pulserFall ? (parseFloat(elements.pulserFall.value) || 1.5) : 1.5,
+    cycles: elements.pulserCycles ? (parseInt(elements.pulserCycles.value, 10) || 0) : 0,
+    autoOff: elements.pulserAutoOff ? elements.pulserAutoOff.checked : true,
+    beep: elements.pulserBeep ? elements.pulserBeep.checked : true
+  };
+}
+
 function savePulserConfig() {
   if (!elements.pulserWaveform) return;
+  const cfg = getPulserUiConfig();
   try {
     localStorage.setItem('ips3608PulserConfig', JSON.stringify({
-      waveform: elements.pulserWaveform.value,
+      waveform: cfg.waveform,
       voltage: elements.pulserVoltage ? elements.pulserVoltage.value : '1.00',
       current: elements.pulserCurrent ? elements.pulserCurrent.value : '1.50',
       riseSec: elements.pulserRise ? elements.pulserRise.value : '1.5',
       fallSec: elements.pulserFall ? elements.pulserFall.value : '1.5',
       cycles: elements.pulserCycles ? elements.pulserCycles.value : '0',
-      autoOff: elements.pulserAutoOff ? elements.pulserAutoOff.checked : true,
-      beep: elements.pulserBeep ? elements.pulserBeep.checked : true
+      autoOff: cfg.autoOff,
+      beep: cfg.beep
     }));
   } catch (e) {}
+  if (state.connected && state.hwPulser && state.hwPulser.supported) {
+    sendFrame(IPS3608Protocol.setPulserControl({ cmd: 2, ...cfg }), true);
+  }
 }
 
 let pulserAudioCtx = null;
@@ -2130,7 +2180,8 @@ function updateAutomationUI(reason = null) {
   const auto = state.automation;
   const isSweep = auto.active === 'sweep';
   const isSeq = auto.active === 'sequencer';
-  const isPulser = auto.active === 'pulser';
+  const isHwPulser = !!(state.hwPulser && state.hwPulser.supported && state.hwPulser.running);
+  const isPulser = auto.active === 'pulser' || isHwPulser;
 
   if (elements.btnToggleSweep) {
     elements.btnToggleSweep.textContent = isSweep ? t('sweep.stop_btn') : t('sweep.start_btn');
@@ -2146,7 +2197,15 @@ function updateAutomationUI(reason = null) {
   }
 
   if (elements.automationRunningBadge) {
-    if (auto.active && auto.steps.length > 0) {
+    if (isHwPulser) {
+      elements.automationRunningBadge.classList.remove('hidden');
+      elements.automationRunningBadge.textContent = t('pulser.running', {
+        cycle: state.hwPulser.currentCycle || 1,
+        cycles: state.hwPulser.cycles === 0 ? '∞' : state.hwPulser.cycles,
+        v: state.hwPulser.voltage.toFixed(2),
+        a: state.hwPulser.current.toFixed(2)
+      });
+    } else if (auto.active && auto.steps.length > 0) {
       const cur = auto.steps[Math.min(auto.stepIndex, auto.steps.length - 1)];
       elements.automationRunningBadge.classList.remove('hidden');
       if (isSweep) {
@@ -2194,7 +2253,14 @@ function updateAutomationUI(reason = null) {
       total: auto.steps.length
     });
   }
-  if (isPulser && elements.pulserProgressText && auto.steps[auto.stepIndex]) {
+  if (isHwPulser && elements.pulserProgressText) {
+    elements.pulserProgressText.textContent = t('pulser.running', {
+      cycle: state.hwPulser.currentCycle || 1,
+      cycles: state.hwPulser.cycles === 0 ? '∞' : state.hwPulser.cycles,
+      v: state.hwPulser.voltage.toFixed(2),
+      a: state.hwPulser.current.toFixed(2)
+    });
+  } else if (isPulser && elements.pulserProgressText && auto.steps[auto.stepIndex]) {
     const cur = auto.steps[auto.stepIndex];
     elements.pulserProgressText.textContent = t('pulser.running', {
       cycle: auto.cycle,
@@ -2384,6 +2450,23 @@ function startSequencer() {
 }
 
 function startPulser() {
+  const cfg = getPulserUiConfig();
+  if (state.hwPulser && state.hwPulser.supported) {
+    if (state.hwPulser.running) {
+      sendFrame(IPS3608Protocol.setPulserControl({ cmd: 0, ...cfg }), true);
+      return;
+    }
+    if (!state.connected) {
+      if (elements.pulserProgressText) elements.pulserProgressText.textContent = t('pulser.need_connect');
+      return;
+    }
+    if (state.automation.active) stopAutomation('switch');
+    savePulserConfig();
+    ensurePcControlMode();
+    sendFrame(IPS3608Protocol.setPulserControl({ cmd: 1, ...cfg }), true);
+    return;
+  }
+
   if (state.automation.active === 'pulser') {
     stopAutomation('manual');
     return;

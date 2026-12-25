@@ -351,4 +351,63 @@ console.log('Running FNIRSI IPS3608 Protocol Tests...');
   console.log('✓ SW3518S USB-A/C charger frames & telemetry decoding verified');
 }
 
+// 16. Test Synchronized Hardware Pulser Protocol (OpenFW Register 0xE6)
+{
+  const q = IPS3608Protocol.queryPulserStatus();
+  assert.strictEqual(q[0], 0xF1);
+  assert.strictEqual(q[1], CmdType.READ);
+  assert.strictEqual(q[2], Register.PULSER_CTRL);
+  assert.strictEqual(q[3], 1);
+  assert.strictEqual(q[4], 0x00);
+
+  const cmdStart = IPS3608Protocol.setPulserControl({
+    cmd: 1,
+    waveform: 'square',
+    voltage: 3.3,
+    current: 1.5,
+    riseSec: 1.2,
+    fallSec: 2.0,
+    cycles: 5,
+    autoOff: true,
+    beep: true
+  });
+  assert.strictEqual(cmdStart[1], CmdType.WRITE_BYTE);
+  assert.strictEqual(cmdStart[2], Register.PULSER_CTRL);
+  assert.strictEqual(cmdStart[3], 16);
+  assert.strictEqual(cmdStart[4], 1); // cmd start
+  assert.strictEqual(cmdStart[5], 1); // square
+  assert.strictEqual(cmdStart[6], 3); // autoOff | beep
+  assert.strictEqual(cmdStart[8] | (cmdStart[9] << 8), 3300);
+  assert.strictEqual(cmdStart[10] | (cmdStart[11] << 8), 1500);
+  assert.strictEqual(cmdStart[12] | (cmdStart[13] << 8), 1200);
+  assert.strictEqual(cmdStart[14] | (cmdStart[15] << 8), 2000);
+  assert.strictEqual(cmdStart[16] | (cmdStart[17] << 8), 5);
+
+  const statusPayload = new Uint8Array([
+    1,          // running
+    1,          // square
+    3,          // autoOff | beep
+    1,          // phaseOn
+    0xE4, 0x0C, // 3300 mV
+    0xDC, 0x05, // 1500 mA
+    0xB0, 0x04, // 1200 ms
+    0xD0, 0x07, // 2000 ms
+    5, 0,       // cycles
+    2, 0        // currentCycle
+  ]);
+  const decoded = IPS3608Protocol.decodeTelemetry({ register: Register.PULSER_CTRL, data: statusPayload });
+  assert.strictEqual(decoded.pulser.running, true);
+  assert.strictEqual(decoded.pulser.waveform, 'square');
+  assert.strictEqual(decoded.pulser.autoOff, true);
+  assert.strictEqual(decoded.pulser.beep, true);
+  assert.strictEqual(decoded.pulser.phaseOn, true);
+  assert.strictEqual(decoded.pulser.voltage, 3.3);
+  assert.strictEqual(decoded.pulser.current, 1.5);
+  assert.strictEqual(decoded.pulser.riseSec, 1.2);
+  assert.strictEqual(decoded.pulser.fallSec, 2.0);
+  assert.strictEqual(decoded.pulser.cycles, 5);
+  assert.strictEqual(decoded.pulser.currentCycle, 2);
+  console.log('✓ Hardware Pulser USB sync (REG 0xE6) frames & decoding verified');
+}
+
 console.log('\nAll protocol tests passed cleanly!');

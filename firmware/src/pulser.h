@@ -24,6 +24,7 @@ void pulser_start(uint32_t now_ms);
 void pulser_stop(void);
 void pulser_tick(uint32_t now_ms, uint8_t *out_on, int32_t *out_v_mv, int32_t *out_a_ma);
 uint8_t pulser_take_pulse_edge(void);
+uint8_t pulser_last_out_on(void);
 uint32_t pulser_cycle(void);
 
 #endif /* PULSER_H */

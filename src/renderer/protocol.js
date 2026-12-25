@@ -41,6 +41,7 @@ const Register = {
   MAX_CURRENT: 0xE3,
   USB_STATUS: 0xE4,
   USB_CTRL: 0xE5,
+  PULSER_CTRL: 0xE6,
   ALL: 0xFF
 };
 
@@ -325,6 +326,50 @@ class IPS3608Protocol {
   }
 
   /**
+   * Command: Query Hardware Pulser Status (OpenFW Register 0xE6)
+   */
+  static queryPulserStatus() {
+    return this.buildFrame(CmdType.READ, Register.PULSER_CTRL, new Uint8Array([0x00]));
+  }
+
+  /**
+   * Command: Start (cmd=1), Stop (cmd=0), or Configure (cmd=2) Hardware Pulser (OpenFW Register 0xE6)
+   */
+  static setPulserControl({
+    cmd = 0,
+    waveform = 'ramp',
+    voltage = 1.0,
+    current = 1.5,
+    riseSec = 1.5,
+    fallSec = 1.5,
+    cycles = 0,
+    autoOff = true,
+    beep = true
+  } = {}) {
+    const c = Math.max(0, Math.min(2, Math.round(Number(cmd) || 0)));
+    const wf = waveform === 'square' ? 1 : 0;
+    const flags = (autoOff ? 1 : 0) | (beep ? 2 : 0);
+    const vMv = Math.max(0, Math.min(36000, Math.round((Number(voltage) || 0) * 1000)));
+    const aMa = Math.max(0, Math.min(8200, Math.round((Number(current) || 0) * 1000)));
+    const riseMs = Math.max(200, Math.min(60000, Math.round((Number(riseSec) || 1.5) * 1000)));
+    const fallMs = Math.max(200, Math.min(60000, Math.round((Number(fallSec) || 1.5) * 1000)));
+    const cyc = Math.max(0, Math.min(999, Math.round(Number(cycles) || 0)));
+    return this.buildFrame(
+      CmdType.WRITE_BYTE,
+      Register.PULSER_CTRL,
+      new Uint8Array([
+        c, wf, flags, 0x00,
+        vMv & 0xFF, (vMv >> 8) & 0xFF,
+        aMa & 0xFF, (aMa >> 8) & 0xFF,
+        riseMs & 0xFF, (riseMs >> 8) & 0xFF,
+        fallMs & 0xFF, (fallMs >> 8) & 0xFF,
+        cyc & 0xFF, (cyc >> 8) & 0xFF,
+        0x00, 0x00
+      ])
+    );
+  }
+
+  /**
    * Parses an incoming response buffer (looks for 0xF0 sync byte)
    */
   static parseStream(buffer) {
@@ -427,6 +472,30 @@ class IPS3608Protocol {
         mode,
         maxCurrentMa,
         icVersion
+      };
+    } else if (frame.register === Register.PULSER_CTRL && frame.data.length >= 16) {
+      const running = frame.data[0] !== 0;
+      const waveform = frame.data[1] !== 0 ? 'square' : 'ramp';
+      const flags = frame.data[2];
+      const phaseOn = frame.data[3] !== 0;
+      const vMv = frame.data[4] | (frame.data[5] << 8);
+      const aMa = frame.data[6] | (frame.data[7] << 8);
+      const riseMs = frame.data[8] | (frame.data[9] << 8);
+      const fallMs = frame.data[10] | (frame.data[11] << 8);
+      const cycles = frame.data[12] | (frame.data[13] << 8);
+      const currentCycle = frame.data[14] | (frame.data[15] << 8);
+      telemetry.pulser = {
+        running,
+        waveform,
+        autoOff: (flags & 0x01) !== 0,
+        beep: (flags & 0x02) !== 0,
+        phaseOn,
+        voltage: vMv / 1000,
+        current: aMa / 1000,
+        riseSec: riseMs / 1000,
+        fallSec: fallMs / 1000,
+        cycles,
+        currentCycle
       };
     } else if (frame.register === Register.OVP_LIMIT && frame.data.length >= 4) {
       telemetry.ovpLimit = this.bytesToFloat(frame.data, 0);

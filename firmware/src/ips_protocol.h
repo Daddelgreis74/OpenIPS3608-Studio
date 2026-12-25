@@ -51,5 +51,6 @@ void ips_protocol_accumulate(int32_t vout_mv, int32_t iout_ma, uint32_t dt_ms);
 void ips_protocol_load_settings(const openfw_settings_t *cfg);
 void ips_protocol_export_settings(openfw_settings_t *cfg);
 uint8_t ips_protocol_take_settings_dirty(void);
+uint8_t ips_protocol_take_pulser_dirty(void);
 
 #endif /* IPS_PROTOCOL_H */

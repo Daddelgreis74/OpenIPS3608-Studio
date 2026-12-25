@@ -35,8 +35,8 @@ void pulser_init(const openfw_settings_t *cfg) {
   g_cfg.cycles   = (cfg->pulser_cycles <= 999U) ? cfg->pulser_cycles : 0U;
   g_cfg.v_mv     = clamp_i32(cfg->pulser_v_mv, 0L, 36000L);
   g_cfg.a_ma     = clamp_i32(cfg->pulser_a_ma, 0L, 8200L);
-  g_cfg.rise_ms  = clamp_u32(cfg->pulser_rise_ms, 200UL, 10000UL);
-  g_cfg.fall_ms  = clamp_u32(cfg->pulser_fall_ms, 200UL, 10000UL);
+  g_cfg.rise_ms  = clamp_u32(cfg->pulser_rise_ms, 200UL, 60000UL);
+  g_cfg.fall_ms  = clamp_u32(cfg->pulser_fall_ms, 200UL, 60000UL);
   g_running = 0U;
   g_start_ms = 0UL;
   g_cycle = 0UL;
@@ -69,8 +69,8 @@ void pulser_start(uint32_t now_ms) {
     g_running = 0U;
     return;
   }
-  g_cfg.rise_ms = clamp_u32(g_cfg.rise_ms, 200UL, 10000UL);
-  g_cfg.fall_ms = clamp_u32(g_cfg.fall_ms, 200UL, 10000UL);
+  g_cfg.rise_ms = clamp_u32(g_cfg.rise_ms, 200UL, 60000UL);
+  g_cfg.fall_ms = clamp_u32(g_cfg.fall_ms, 200UL, 60000UL);
   g_start_ms = now_ms;
   g_cycle = 0UL;
   g_last_out_on = 0U;
@@ -168,6 +168,10 @@ uint8_t pulser_take_pulse_edge(void) {
   uint8_t e = g_pulse_edge;
   g_pulse_edge = 0U;
   return e;
+}
+
+uint8_t pulser_last_out_on(void) {
+  return g_last_out_on;
 }
 
 uint32_t pulser_cycle(void) {

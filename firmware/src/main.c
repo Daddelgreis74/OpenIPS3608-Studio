@@ -219,7 +219,7 @@ int main(void) {
 
   buck_init();
   usart_diag_init();
-  usart_puts("\n=== OpenIPS3608 FW v1.1.4 ===\n");
+  usart_puts("\n=== OpenIPS3608 FW v1.1.5 ===\n");
 
   input_init();
   adc_monitor_init();
@@ -288,6 +288,10 @@ int main(void) {
     if (ips_protocol_take_settings_dirty() != 0U) {
       save_pending = 1U;
       save_due_ms = now + 1500UL;
+    }
+    if (ips_protocol_take_pulser_dirty() != 0U) {
+      ui.panel_dirty = 1U;
+      ui_dirty = 1U;
     }
 
     enc_delta = input_take_enc_delta();
