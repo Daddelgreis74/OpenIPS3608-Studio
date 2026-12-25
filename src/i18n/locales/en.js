@@ -89,6 +89,7 @@
   "pulser.fall": "Fall / Pause (s)",
   "pulser.cycles": "Cycles (0 = ∞)",
   "pulser.auto_off": "Turn output off when stopped/finished",
+  "pulser.beep": "Beep on pulse ON",
   "pulser.start_btn": "▶ Start Pulser",
   "pulser.stop_btn": "■ Stop Pulser",
   "pulser.idle": "Ready",

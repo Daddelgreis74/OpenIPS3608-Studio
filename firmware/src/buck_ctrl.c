@@ -331,6 +331,18 @@ void buck_beep_pulse(uint8_t level) {
   }
 }
 
+void buck_beep_short(uint8_t level) {
+  if (level == 0U) {
+    return;
+  }
+  for (uint8_t i = 0U; i < 10U; i++) {
+    gpio_set(BUZZER_PORT, BUZZER_PIN);
+    delay_ms(1U);
+    gpio_clear(BUZZER_PORT, BUZZER_PIN);
+    delay_ms(1U);
+  }
+}
+
 uint32_t buck_last_ccr1(void) {
   return g_last_ccr1;
 }

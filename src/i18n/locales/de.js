@@ -89,6 +89,7 @@
   "pulser.fall": "Abfall / Pause (s)",
   "pulser.cycles": "Zyklen (0 = ∞)",
   "pulser.auto_off": "Ausgang nach Stopp/Abschluss abschalten",
+  "pulser.beep": "Signalton bei Puls-Ein",
   "pulser.start_btn": "▶ Pulser starten",
   "pulser.stop_btn": "■ Pulser stoppen",
   "pulser.idle": "Bereit",

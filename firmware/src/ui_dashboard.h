@@ -18,7 +18,7 @@ typedef struct {
   uint8_t view_mode;     /* 0 = Scope, 1 = Menu, 2 = Pulser, 3 = USB Charger */
   uint8_t panel_dirty;   /* 1 = redraw Menu/Pulser/USB panel once */
   uint8_t menu_cursor;   /* 0..6 */
-  uint8_t pulser_cursor; /* 0..4 */
+  uint8_t pulser_cursor; /* 0..5 */
   uint8_t usb_cursor;    /* 0..2 */
   uint8_t preset_slot;   /* 0..5 -> M1..M6 */
   uint8_t raw_keys;

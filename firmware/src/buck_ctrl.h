@@ -14,6 +14,7 @@ uint8_t buck_poll_hw_fault(uint8_t output_on);
 
 void buck_set_fan(uint8_t on);
 void buck_beep_pulse(uint8_t level);
+void buck_beep_short(uint8_t level);
 
 uint32_t buck_last_ccr1(void);
 uint32_t buck_last_ccr2(void);

@@ -1126,17 +1126,17 @@ void ui_draw_pulser(const ui_ctx_t *ctx) {
   }
   lcd_draw_ui_str(140U, 141U, "RUN:Start  BACK:Scope", COLOR_MUTED, COLOR_PANEL);
 
-  for (uint8_t row = 0U; row < 5U; row++) {
-    uint16_t y = (uint16_t)(155U + (row * 12U));
+  for (uint8_t row = 0U; row < 6U; row++) {
+    uint16_t y = (uint16_t)(154U + (row * 11U));
     uint8_t sel = (ctx->pulser_cursor == row) ? 1U : 0U;
     uint16_t bg = (sel != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
     uint16_t fg = (sel != 0U) ? COLOR_WHITE : COLOR_MUTED;
     const char *lbl = "";
     const char *val = "";
 
-    lcd_fill_round_rect(10U, y, 300U, 12U, 2U, bg);
+    lcd_fill_round_rect(10U, y, 300U, 11U, 2U, bg);
     if (sel != 0U) {
-      lcd_fill_rect(11U, (uint16_t)(y + 1U), 2U, 10U, (running != 0U) ? COLOR_AMBER : COLOR_GREEN);
+      lcd_fill_rect(11U, (uint16_t)(y + 1U), 2U, 9U, (running != 0U) ? COLOR_AMBER : COLOR_GREEN);
     }
 
     switch (row) {
@@ -1158,9 +1158,14 @@ void ui_draw_pulser(const ui_ctx_t *ctx) {
         lbl = (de != 0U) ? "Anstieg / Puls" : "Rise / Pulse";
         val = rbuf;
         break;
-      default:
+      case 4U:
         lbl = (de != 0U) ? "Abfall / Pause" : "Fall / Pause";
         val = fbuf;
+        break;
+      default:
+        lbl = (de != 0U) ? "Signalton" : "Pulse Beep";
+        val = (pc->beep != 0U) ? ((de != 0U) ? "< EIN >" : "< ON >")
+                               : ((de != 0U) ? "< AUS >" : "< OFF >");
         break;
     }
 

@@ -194,6 +194,9 @@ static void handle_pulser_adjust(ui_ctx_t *ui, int8_t dir,
       pc->fall_ms = (uint32_t)ms;
       break;
     }
+    case 5U: /* Pulse ON beep toggle */
+      pc->beep ^= 1U;
+      break;
     default:
       break;
   }
@@ -216,7 +219,7 @@ int main(void) {
 
   buck_init();
   usart_diag_init();
-  usart_puts("\n=== OpenIPS3608 FW v1.1.2 ===\n");
+  usart_puts("\n=== OpenIPS3608 FW v1.1.3 ===\n");
 
   input_init();
   adc_monitor_init();
@@ -332,7 +335,9 @@ int main(void) {
         } else if (ui.view_mode == UI_VIEW_PULSER) {
           ips_protocol_clear_protection();
           pulser_start(now);
-          buck_beep_pulse(ips_protocol_buzzer());
+          if (pulser_config()->beep == 0U) {
+            buck_beep_pulse(ips_protocol_buzzer());
+          }
           ui.panel_dirty = 1U;
         } else if (ips_protocol_state()->protection != 0U) {
           ips_protocol_clear_protection();
@@ -394,11 +399,11 @@ int main(void) {
         }
       } else if (ui.view_mode == UI_VIEW_PULSER) {
         if ((edges & KEY_UP_BIT) != 0U) {
-          ui.pulser_cursor = (ui.pulser_cursor > 0U) ? (uint8_t)(ui.pulser_cursor - 1U) : 4U;
+          ui.pulser_cursor = (ui.pulser_cursor > 0U) ? (uint8_t)(ui.pulser_cursor - 1U) : 5U;
           ui.panel_dirty = 1U;
         }
         if ((edges & KEY_DOWN_BIT) != 0U) {
-          ui.pulser_cursor = (uint8_t)((ui.pulser_cursor + 1U) % 5U);
+          ui.pulser_cursor = (uint8_t)((ui.pulser_cursor + 1U) % 6U);
           ui.panel_dirty = 1U;
         }
         if ((edges & KEY_LEFT_BIT) != 0U) {
@@ -512,6 +517,9 @@ int main(void) {
         apply_a  = ips_protocol_target_a_ma();
       }
       buck_apply(apply_on, apply_v, apply_a);
+      if ((pulser_take_pulse_edge() != 0U) && (pulser_config()->beep != 0U)) {
+        buck_beep_short(1U);
+      }
 
       /* Auto-save dirty settings to 0x0803E000 after 1.5s idle while output is OFF */
       if ((save_pending != 0U) && (pulser_is_running() == 0U) &&

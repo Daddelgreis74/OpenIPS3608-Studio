@@ -89,6 +89,7 @@
   "pulser.fall": "Descente / Pause (s)",
   "pulser.cycles": "Cycles (0 = ∞)",
   "pulser.auto_off": "Couper la sortie après arrêt/fin",
+  "pulser.beep": "Bip au début de l'impulsion",
   "pulser.start_btn": "▶ Démarrer Pulseur",
   "pulser.stop_btn": "■ Arrêter Pulseur",
   "pulser.idle": "Prêt",

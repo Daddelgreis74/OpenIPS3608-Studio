@@ -232,6 +232,7 @@ const elements = {
   pulserFall: document.getElementById('pulserFall'),
   pulserCycles: document.getElementById('pulserCycles'),
   pulserAutoOff: document.getElementById('pulserAutoOff'),
+  pulserBeep: document.getElementById('pulserBeep'),
   pulserProgressText: document.getElementById('pulserProgressText'),
   btnTogglePulser: document.getElementById('btnTogglePulser'),
   sweepMode: document.getElementById('sweepMode'),
@@ -2085,9 +2086,44 @@ function savePulserConfig() {
       riseSec: elements.pulserRise ? elements.pulserRise.value : '1.5',
       fallSec: elements.pulserFall ? elements.pulserFall.value : '1.5',
       cycles: elements.pulserCycles ? elements.pulserCycles.value : '0',
-      autoOff: elements.pulserAutoOff ? elements.pulserAutoOff.checked : true
+      autoOff: elements.pulserAutoOff ? elements.pulserAutoOff.checked : true,
+      beep: elements.pulserBeep ? elements.pulserBeep.checked : true
     }));
   } catch (e) {}
+}
+
+let pulserAudioCtx = null;
+
+function ensurePulserAudio() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!pulserAudioCtx) pulserAudioCtx = new AudioCtx();
+    if (pulserAudioCtx.state === 'suspended') {
+      pulserAudioCtx.resume().catch(() => {});
+    }
+    return pulserAudioCtx;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function playPulserBeep() {
+  try {
+    const ctx = ensurePulserAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1200, now);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  } catch (_err) {}
 }
 
 function updateAutomationUI(reason = null) {
@@ -2228,6 +2264,10 @@ function runNextAutomationStep() {
       updateOutputState(true);
       sendFrame(IPS3608Protocol.setOutput(true), true);
     }
+  }
+  if (auto.active === 'pulser' && auto.stepIndex === 0 && step.outputOn !== false) {
+    const beepOn = elements.pulserBeep ? elements.pulserBeep.checked : !!auto.beepOnPulse;
+    if (beepOn) playPulserBeep();
   }
   updateAutomationUI();
 
@@ -2371,6 +2411,7 @@ function startPulser() {
   }
 
   ensurePcControlMode();
+  ensurePulserAudio();
   state.automation = {
     active: 'pulser',
     timer: null,
@@ -2378,7 +2419,8 @@ function startPulser() {
     stepIndex: 0,
     cycle: 1,
     totalCycles: generated.cycles,
-    autoOff: elements.pulserAutoOff ? elements.pulserAutoOff.checked : true
+    autoOff: elements.pulserAutoOff ? elements.pulserAutoOff.checked : true,
+    beepOnPulse: elements.pulserBeep ? elements.pulserBeep.checked : true
   };
   runNextAutomationStep();
 }
@@ -2440,6 +2482,7 @@ function initAutomationEvents() {
       if (elements.pulserFall && savedPulser.fallSec !== undefined) elements.pulserFall.value = savedPulser.fallSec;
       if (elements.pulserCycles && savedPulser.cycles !== undefined) elements.pulserCycles.value = savedPulser.cycles;
       if (elements.pulserAutoOff && savedPulser.autoOff !== undefined) elements.pulserAutoOff.checked = !!savedPulser.autoOff;
+      if (elements.pulserBeep && savedPulser.beep !== undefined) elements.pulserBeep.checked = !!savedPulser.beep;
     }
   } catch (e) {}
 
@@ -2472,7 +2515,7 @@ function initAutomationEvents() {
   [elements.seqCycles, elements.seqAutoOff].filter(Boolean).forEach(el => el.addEventListener('change', saveSeqConfig));
   if (elements.btnToggleSeq) elements.btnToggleSeq.addEventListener('click', startSequencer);
 
-  [elements.pulserWaveform, elements.pulserVoltage, elements.pulserCurrent, elements.pulserRise, elements.pulserFall, elements.pulserCycles, elements.pulserAutoOff]
+  [elements.pulserWaveform, elements.pulserVoltage, elements.pulserCurrent, elements.pulserRise, elements.pulserFall, elements.pulserCycles, elements.pulserAutoOff, elements.pulserBeep]
     .filter(Boolean)
     .forEach(el => el.addEventListener('change', savePulserConfig));
   if (elements.btnTogglePulser) elements.btnTogglePulser.addEventListener('click', startPulser);
