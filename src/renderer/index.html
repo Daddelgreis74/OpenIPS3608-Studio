@@ -23,9 +23,10 @@
       </div>
       <div class="brand-text">
         <h1>OpenIPS3608 <span>STUDIO</span></h1>
-        <span class="version-tag">PRO CONTROL v2.0.0</span>
+        <span class="version-tag">PRO CONTROL v2.1.0</span>
         <button id="btnCheckUpdate" class="btn-update-chip" data-i18n-title="updater.check_title" title="Auf GitHub nach neuer Version suchen">
-          <span id="btnCheckUpdateText" data-i18n="updater.check">🔄 Update</span>
+          <svg class="chip-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span id="btnCheckUpdateText" data-i18n="updater.check">Update</span>
         </button>
       </div>
       <div id="deviceInfoChip" class="device-info-chip" data-i18n-title="header.device_info_title" title="Hardware-Informationen (Modell, Firmware, Seriennummer)">
@@ -64,15 +65,18 @@
       </button>
 
       <button id="btnKeyLock" class="btn btn-tool" data-i18n-title="header.keylock_title" title="Gerätetasten & Drehrad am IPS3608 sperren oder freigeben (CMD_1 / CMD_2)">
-        <span id="btnKeyLockText" data-i18n="header.keylock_unlocked">🔓 Tasten frei</span>
+        <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span id="btnKeyLockText" data-i18n="header.keylock_unlocked">Gerät frei</span>
       </button>
 
       <button id="btnOpenProtectionModal" class="btn btn-tool" data-i18n-title="header.limits_title" title="Hardware-Schutzgrenzen im EEPROM einstellen (OVP, OCP, OPP, OTP, LVP)">
-        <span data-i18n="header.limits_btn">⚙️ Schutzgrenzen</span>
+        <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span data-i18n="header.limits_btn">Schutzgrenzen</span>
       </button>
 
       <button id="btnBootloader" class="btn btn-tool btn-tool-danger" data-i18n-title="header.bootloader_title" title="IPS3608 in Firmware-Bootloader versetzen (CMD_15)">
-        <span data-i18n="header.bootloader_btn">⚡ Bootloader</span>
+        <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span data-i18n="header.bootloader_btn">Bootloader</span>
       </button>
     </div>
   </header>
@@ -86,7 +90,7 @@
         <div class="badge-cluster">
           <span id="vinBadge" class="badge badge-vin" data-i18n-title="telemetry.vin_title" title="Eingangsspannung (0xC0)">IN --.- V</span>
           <span id="modeBadge" class="badge badge-cv">CV MODUS</span>
-          <span id="tempBadge" class="badge badge-temp">🌡️ --.- °C</span>
+          <span class="badge badge-temp"><svg class="badge-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg><span id="tempBadge">--.- °C</span></span>
         </div>
       </div>
 
@@ -98,7 +102,10 @@
             <span class="meter-title" data-i18n="telemetry.voltage">SPANNUNG</span>
             <span class="meter-unit" data-i18n="telemetry.unit_volt">VOLT</span>
           </div>
-          <div class="meter-value" id="dispActualVoltage">00.000</div>
+          <div class="meter-readout-row">
+            <div class="meter-value" id="dispActualVoltage">00.000</div>
+            <span class="meter-unit-inline">V</span>
+          </div>
           <div class="meter-bar">
             <div id="barVoltage" class="bar-fill" style="width: 0%;"></div>
           </div>
@@ -110,7 +117,10 @@
             <span class="meter-title" data-i18n="telemetry.current">STROM</span>
             <span class="meter-unit" data-i18n="telemetry.unit_ampere">AMPERE</span>
           </div>
-          <div class="meter-value" id="dispActualCurrent">0.0000</div>
+          <div class="meter-readout-row">
+            <div class="meter-value" id="dispActualCurrent">0.0000</div>
+            <span class="meter-unit-inline">A</span>
+          </div>
           <div class="meter-bar">
             <div id="barCurrent" class="bar-fill" style="width: 0%;"></div>
           </div>
@@ -122,7 +132,10 @@
             <span class="meter-title" data-i18n="telemetry.power">LEISTUNG</span>
             <span class="meter-unit" data-i18n="telemetry.unit_watt">WATT</span>
           </div>
-          <div class="meter-value" id="dispActualPower">00.00</div>
+          <div class="meter-readout-row">
+            <div class="meter-value" id="dispActualPower">00.00</div>
+            <span class="meter-unit-inline">W</span>
+          </div>
           <div class="meter-bar">
             <div id="barPower" class="bar-fill" style="width: 0%;"></div>
           </div>
@@ -133,12 +146,13 @@
       <div class="accumulator-card">
         <div class="accumulator-header">
           <div class="acc-title-group">
-            <span class="acc-icon">⚡</span>
+            <svg class="acc-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             <span class="acc-title" data-i18n="acc.title">KAPAZITÄT & ENERGIE</span>
             <span id="meteringBadge" class="badge badge-metering" data-i18n="acc.metering_off">AUS</span>
           </div>
           <button id="btnResetCapacity" class="btn-acc-reset" data-i18n-title="acc.reset_title" title="Hardware Ah/Wh Zähler im Gerät auf 0 zurücksetzen (CMD_11)">
-            <span class="reset-icon">↺</span> <span data-i18n="acc.reset_btn">Zähler Reset</span>
+            <svg class="btn-svg-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span data-i18n="acc.reset_btn">Zähler Reset</span>
           </button>
         </div>
 
@@ -178,9 +192,9 @@
       <!-- Master Big Power Switch Button -->
       <div class="master-power-wrapper">
         <button id="btnMasterPower" class="master-power-btn btn-power-off">
-          <div class="power-glow"></div>
+          <div class="power-led-bar"></div>
           <div class="power-content">
-            <svg class="power-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <svg class="power-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
               <path d="M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10"/>
             </svg>
             <span id="btnMasterPowerLabel" data-i18n="control.power_off">AUSGANG EINSCHALTEN</span>
@@ -236,7 +250,7 @@
         <div class="hw-presets-block">
           <div class="presets-header hw-presets-header">
             <span data-i18n="control.hw_presets">GERÄTE-PRESETS (M1–M6)</span>
-            <button id="btnSaveHwPresetMode" class="btn-hw-save-mode" type="button" data-i18n="control.hw_presets_save">💾 Speichern</button>
+            <button id="btnSaveHwPresetMode" class="btn-hw-save-mode" type="button" data-i18n="control.hw_presets_save">Speichern</button>
           </div>
           <div id="hwPresetsGrid" class="hw-preset-grid">
             <button class="hw-preset-btn" data-slot="1" type="button">M1 --</button>
@@ -292,7 +306,8 @@
             <span id="logCounter" class="log-info" data-i18n="scope.log_count_init">0 Datenpunkte aufgezeichnet</span>
           </div>
           <button id="btnExportCsv" class="btn btn-export" disabled>
-            <span data-i18n="scope.export_csv">📥 CSV Exportieren</span>
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span data-i18n="scope.export_csv">CSV Export</span>
           </button>
         </div>
       </div>
@@ -423,7 +438,7 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <div class="modal-title-group">
-          <h3 data-i18n="modal.title">⚙️ HARDWARE-SCHUTZGRENZEN</h3>
+          <h3 data-i18n="modal.title">HARDWARE-SCHUTZGRENZEN</h3>
           <span class="modal-subtitle" data-i18n="modal.subtitle">Schwellenwerte direkt im EEPROM des IPS3608 programmieren (Registers 0xD1–0xD5)</span>
         </div>
         <button id="btnCloseProtectionModal" class="modal-close-btn" data-i18n-title="modal.close" title="Schließen">&times;</button>
@@ -487,23 +502,23 @@
 
         <div class="protection-field">
           <div class="field-label-group">
-            <label for="sliderBrightness" data-i18n="modal.brightness_label">🔆 Display-Helligkeit (0xD6)</label>
+            <label for="sliderBrightness" data-i18n="modal.brightness_label">Display-Helligkeit (0xD6)</label>
             <span class="field-hint" data-i18n="modal.brightness_hint">IPS-Bildschirmhelligkeit am Netzteil (0–20)</span>
           </div>
-          <div class="field-input-group" style="gap: 10px;">
-            <input type="range" id="sliderBrightness" min="0" max="20" step="1" value="15" style="width: 90px; accent-color: var(--color-cyan); cursor: pointer;">
-            <span id="dispBrightnessVal" class="unit" style="width: 24px; text-align: right;">15</span>
+          <div class="field-input-group field-range-group">
+            <input type="range" id="sliderBrightness" class="modal-range" min="0" max="20" step="1" value="15">
+            <span id="dispBrightnessVal" class="unit range-val">15</span>
           </div>
         </div>
 
         <div class="protection-field">
           <div class="field-label-group">
-            <label for="sliderBuzzer" data-i18n="modal.buzzer_label">🔊 Buzzer / Tastenton (0xD7)</label>
+            <label for="sliderBuzzer" data-i18n="modal.buzzer_label">Buzzer / Tastenton (0xD7)</label>
             <span class="field-hint" data-i18n="modal.buzzer_hint">Akustische Rückmeldung am Netzteil (0 = Aus, 1–6)</span>
           </div>
-          <div class="field-input-group" style="gap: 10px;">
-            <input type="range" id="sliderBuzzer" min="0" max="6" step="1" value="1" style="width: 90px; accent-color: var(--color-cyan); cursor: pointer;">
-            <span id="dispBuzzerVal" class="unit" style="width: 34px; text-align: right;">1</span>
+          <div class="field-input-group field-range-group">
+            <input type="range" id="sliderBuzzer" class="modal-range" min="0" max="6" step="1" value="1">
+            <span id="dispBuzzerVal" class="unit range-val range-val-wide">1</span>
           </div>
         </div>
 
@@ -512,10 +527,12 @@
 
       <div class="modal-footer">
         <button id="btnRefreshProtectionLimits" class="btn btn-secondary" data-i18n-title="modal.refresh_title" title="Schutzgrenzen aus dem Gerät abfragen">
-          <span data-i18n="modal.refresh_btn">🔄 Neu auslesen</span>
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span data-i18n="modal.refresh_btn">Neu auslesen</span>
         </button>
         <button id="btnSaveProtectionLimits" class="btn btn-primary" data-i18n-title="modal.save_title" title="Werte in die Register des Netzteils flashen">
-          <span data-i18n="modal.save_btn">💾 Im Gerät speichern</span>
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          <span data-i18n="modal.save_btn">Im Gerät speichern</span>
         </button>
       </div>
     </div>

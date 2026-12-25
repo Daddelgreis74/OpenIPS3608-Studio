@@ -973,7 +973,12 @@ function updateTelemetryDisplays() {
   }
   elements.modeBadge.textContent = `${state.mode} ${t('telemetry.mode_suffix')}`;
   elements.modeBadge.className = 'badge ' + (state.mode === 'CC' ? 'badge-cc' : 'badge-cv');
-  elements.tempBadge.textContent = `🌡️ ${state.temperature.toFixed(1)} °C`;
+  if (elements.tempBadge) {
+    elements.tempBadge.textContent = `${state.temperature.toFixed(1)} °C`;
+    if (elements.tempBadge.parentElement && elements.tempBadge.parentElement.classList.contains('badge-temp')) {
+      elements.tempBadge.parentElement.classList.toggle('badge-temp-hot', state.temperature >= 55);
+    }
+  }
   if (elements.meteringBadge) {
     elements.meteringBadge.textContent = state.meteringOn ? t('acc.metering_on') : t('acc.metering_off');
     elements.meteringBadge.classList.toggle('badge-metering-on', state.meteringOn);
@@ -1286,91 +1291,146 @@ function drawScope(ts = 0) {
   lastScopeDrawTime = ts;
 
   const ctx = canvas.getContext('2d');
-  const w = canvas.width;
-  const h = canvas.height;
+  const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = canvas.width / dpr;
+  const h = canvas.height / dpr;
+  const padTop = 22;
+  const padBot = 14;
+  const plotH = Math.max(10, h - padTop - padBot);
 
-  ctx.fillStyle = '#04070d';
+  // Obsidian scope background
+  ctx.fillStyle = '#07090d';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = 'rgba(0, 215, 255, 0.08)';
-  ctx.lineWidth = 1;
-
+  // Subtle graticule grid with brighter center crosshair
   const gridCols = 8;
   const gridRows = 5;
   for (let c = 1; c < gridCols; c++) {
-    const x = (w / gridCols) * c;
+    const x = Math.round((w / gridCols) * c) + 0.5;
+    ctx.strokeStyle = c === gridCols / 2 ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.07)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, 0);
     ctx.lineTo(x, h);
     ctx.stroke();
   }
   for (let r = 1; r < gridRows; r++) {
-    const y = (h / gridRows) * r;
+    const y = Math.round(padTop + (plotH / (gridRows - 1)) * (r - 1)) + 0.5;
+    ctx.strokeStyle = r === 3 ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.07)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(w, y);
     ctx.stroke();
   }
 
+  const now = Date.now();
+  const windowMs = (state.timebaseSeconds * 1000) / Math.max(1, state.scopeZoom);
+  const startTime = now - windowMs;
+  const peakV = state.history.reduce((m, pt) => (pt.time >= startTime ? Math.max(m, pt.v) : m), state.targetVoltage);
+  const peakA = state.history.reduce((m, pt) => (pt.time >= startTime ? Math.max(m, pt.a) : m), state.targetCurrent);
+  const maxV = Math.max(5, Math.ceil(peakV * 1.15));
+  const maxA = Math.max(1, Math.ceil(peakA * 1.15 * 10) / 10);
+
+  // Axis scale labels inside scope margins
+  ctx.font = '600 11px "Bahnschrift", "Cascadia Mono", "Consolas", monospace';
+  ctx.fillStyle = '#00d8ff';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${maxV.toFixed(0)} V`, 8, 14);
+  ctx.fillStyle = '#2be38a';
+  ctx.textAlign = 'right';
+  ctx.fillText(`${maxA.toFixed(1)} A`, w - 8, 14);
+  ctx.fillStyle = '#5a6578';
+  ctx.textAlign = 'left';
+  ctx.fillText('0', 8, h - 4);
+  ctx.textAlign = 'left';
+
   if (state.history.length < 2) {
     requestAnimationFrame(drawScope);
     return;
   }
 
-  const now = Date.now();
-  const windowMs = (state.timebaseSeconds * 1000) / Math.max(1, state.scopeZoom);
-  const startTime = now - windowMs;
-  const maxV = Math.max(10, Math.ceil(state.targetVoltage * 1.2));
-  const maxA = Math.max(2, Math.ceil(state.targetCurrent * 1.2));
-
-  // Voltage Trace (Cyan)
-  ctx.strokeStyle = '#00f0ff';
-  ctx.lineWidth = 2;
-  ctx.shadowColor = '#00f0ff';
-  ctx.shadowBlur = 8;
-  ctx.beginPath();
-
-  let startedV = false;
-  state.history.forEach((pt) => {
-    if (pt.time < startTime) return;
+  const ptsV = [];
+  const ptsA = [];
+  for (const pt of state.history) {
+    if (pt.time < startTime) continue;
     const x = ((pt.time - startTime) / windowMs) * w;
-    const y = h - ((pt.v / maxV) * (h - 20)) - 10;
-    if (!startedV) { ctx.moveTo(x, y); startedV = true; }
-    else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  ctx.shadowBlur = 0;
+    const yv = padTop + plotH - (Math.min(maxV, Math.max(0, pt.v)) / maxV) * plotH;
+    const ya = padTop + plotH - (Math.min(maxA, Math.max(0, pt.a)) / maxA) * plotH;
+    ptsV.push({ x, y: yv });
+    ptsA.push({ x, y: ya });
+  }
 
-  // Current Trace (Emerald Green)
-  ctx.strokeStyle = '#00ff88';
-  ctx.lineWidth = 2;
-  ctx.shadowColor = '#00ff88';
-  ctx.shadowBlur = 8;
-  ctx.beginPath();
+  const baseY = padTop + plotH;
 
-  let startedA = false;
-  state.history.forEach((pt) => {
-    if (pt.time < startTime) return;
-    const x = ((pt.time - startTime) / windowMs) * w;
-    const y = h - ((pt.a / maxA) * (h - 20)) - 10;
-    if (!startedA) { ctx.moveTo(x, y); startedA = true; }
-    else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  ctx.shadowBlur = 0;
+  // Translucent area fill + crisp Voltage trace (Cyan)
+  if (ptsV.length >= 2) {
+    const gradV = ctx.createLinearGradient(0, padTop, 0, baseY);
+    gradV.addColorStop(0, 'rgba(0, 216, 255, 0.16)');
+    gradV.addColorStop(1, 'rgba(0, 216, 255, 0)');
+    ctx.beginPath();
+    ctx.moveTo(ptsV[0].x, baseY);
+    for (const p of ptsV) ctx.lineTo(p.x, p.y);
+    ctx.lineTo(ptsV[ptsV.length - 1].x, baseY);
+    ctx.closePath();
+    ctx.fillStyle = gradV;
+    ctx.fill();
+
+    ctx.strokeStyle = '#00d8ff';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(0, 216, 255, 0.45)';
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ptsV.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  // Translucent area fill + crisp Current trace (Emerald Green)
+  if (ptsA.length >= 2) {
+    const gradA = ctx.createLinearGradient(0, padTop, 0, baseY);
+    gradA.addColorStop(0, 'rgba(43, 227, 138, 0.12)');
+    gradA.addColorStop(1, 'rgba(43, 227, 138, 0)');
+    ctx.beginPath();
+    ctx.moveTo(ptsA[0].x, baseY);
+    for (const p of ptsA) ctx.lineTo(p.x, p.y);
+    ctx.lineTo(ptsA[ptsA.length - 1].x, baseY);
+    ctx.closePath();
+    ctx.fillStyle = gradA;
+    ctx.fill();
+
+    ctx.strokeStyle = '#2be38a';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(43, 227, 138, 0.4)';
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ptsA.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
 
   // Zoom badge
   if (state.scopeZoom > 1.05) {
-    ctx.fillStyle = 'rgba(10, 15, 28, 0.85)';
-    ctx.fillRect(w - 64, 8, 56, 20);
-    ctx.strokeStyle = 'rgba(0, 240, 255, 0.4)';
-    ctx.strokeRect(w - 64, 8, 56, 20);
-    ctx.fillStyle = '#00f0ff';
-    ctx.font = 'bold 11px monospace';
-    ctx.fillText(`${state.scopeZoom.toFixed(1)}x`, w - 54, 22);
+    const zw = 52;
+    const zx = w - zw - 60;
+    ctx.fillStyle = 'rgba(16, 19, 25, 0.9)';
+    ctx.strokeStyle = '#2e3748';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(zx, 4, zw, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#00d8ff';
+    ctx.font = '600 11px "Bahnschrift", "Cascadia Mono", "Consolas", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${state.scopeZoom.toFixed(1)}×`, zx + zw / 2, 17);
+    ctx.textAlign = 'left';
   }
 
-  // Interactive Hover Crosshair & Value Readout
+  // Interactive Hover Crosshair, trace dots & rounded readout pill
   if (state.scopeHoverX !== null && state.scopeHoverX >= 0 && state.scopeHoverX <= w) {
     const hoverTime = startTime + (state.scopeHoverX / w) * windowMs;
     let nearest = null;
@@ -1382,24 +1442,48 @@ function drawScope(ts = 0) {
     }
     if (nearest) {
       const px = ((nearest.time - startTime) / windowMs) * w;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      const pyV = padTop + plotH - (Math.min(maxV, Math.max(0, nearest.v)) / maxV) * plotH;
+      const pyA = padTop + plotH - (Math.min(maxA, Math.max(0, nearest.a)) / maxA) * plotH;
+
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
+      ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.moveTo(px, 0);
-      ctx.lineTo(px, h);
+      ctx.moveTo(px, padTop);
+      ctx.lineTo(px, baseY);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      const label = `${nearest.v.toFixed(2)} V | ${nearest.a.toFixed(3)} A | ${(nearest.v * nearest.a).toFixed(2)} W`;
-      const boxW = Math.max(210, label.length * 7 + 16);
+      // Markers on hovered curves
+      ctx.fillStyle = '#00d8ff';
+      ctx.beginPath();
+      ctx.arc(px, pyV, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#07090d';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#2be38a';
+      ctx.beginPath();
+      ctx.arc(px, pyA, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#07090d';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const label = `${nearest.v.toFixed(2)} V  |  ${nearest.a.toFixed(3)} A  |  ${(nearest.v * nearest.a).toFixed(2)} W`;
+      ctx.font = '600 11px "Bahnschrift", "Cascadia Mono", "Consolas", monospace';
+      const boxW = Math.ceil(ctx.measureText(label).width) + 18;
       const boxX = Math.min(w - boxW - 8, Math.max(8, px + 10));
-      ctx.fillStyle = 'rgba(10, 15, 28, 0.9)';
-      ctx.fillRect(boxX, 8, boxW, 24);
-      ctx.strokeStyle = 'rgba(0, 240, 255, 0.45)';
-      ctx.strokeRect(boxX, 8, boxW, 24);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = 'bold 11px monospace';
-      ctx.fillText(label, boxX + 8, 24);
+      ctx.fillStyle = 'rgba(16, 19, 25, 0.94)';
+      ctx.strokeStyle = '#323b4c';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(boxX, 22, boxW, 22, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillText(label, boxX + 9, 36);
     }
   }
 
@@ -1409,8 +1493,9 @@ function drawScope(ts = 0) {
 function resizeCanvas() {
   const container = elements.scopeCanvas.parentElement;
   if (container) {
-    elements.scopeCanvas.width = container.clientWidth;
-    elements.scopeCanvas.height = container.clientHeight;
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    elements.scopeCanvas.width = Math.max(1, Math.round(container.clientWidth * dpr));
+    elements.scopeCanvas.height = Math.max(1, Math.round(container.clientHeight * dpr));
     scopeNeedsRedraw = true;
   }
 }
@@ -1699,7 +1784,7 @@ function initEvents() {
     elements.scopeCanvas.addEventListener('mousemove', (e) => {
       const rect = elements.scopeCanvas.getBoundingClientRect();
       if (rect.width > 0) {
-        state.scopeHoverX = ((e.clientX - rect.left) / rect.width) * elements.scopeCanvas.width;
+        state.scopeHoverX = e.clientX - rect.left;
         scopeNeedsRedraw = true;
       }
     });

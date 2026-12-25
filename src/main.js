@@ -56,7 +56,7 @@ function createWindow() {
     minHeight: 420,
     title: 'OpenIPS3608 Studio',
     icon: path.join(__dirname, '../assets/icon.png'),
-    backgroundColor: '#0a0e17',
+    backgroundColor: '#090b0f',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
