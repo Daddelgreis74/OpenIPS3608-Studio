@@ -149,6 +149,26 @@ void delay_ms(uint32_t ms) {
   }
 }
 
+void delay_us(uint32_t us) {
+  uint32_t reload = SYSTICK->load + 1UL;
+  uint32_t target = us * (reload / 1000UL);
+  uint32_t elapsed = 0UL;
+  uint32_t prev = SYSTICK->val;
+
+  if (us == 0UL || target == 0UL) {
+    return;
+  }
+  while (elapsed < target) {
+    uint32_t cur = SYSTICK->val;
+    if (cur <= prev) {
+      elapsed += (prev - cur);
+    } else {
+      elapsed += (prev + (reload - cur));
+    }
+    prev = cur;
+  }
+}
+
 void system_reboot_bootloader(void) {
   board_safe_power_off();
   delay_ms(20U);

@@ -323,11 +323,12 @@ void buck_beep_pulse(uint8_t level) {
   if (level == 0U) {
     return;
   }
-  for (uint8_t i = 0U; i < 20U; i++) {
+  /* Passive piezo resonance verified from V1.9 TMR4 (PSC=143, ARR=380 -> 2.63 kHz) */
+  for (uint16_t i = 0U; i < 120U; i++) {
     gpio_set(BUZZER_PORT, BUZZER_PIN);
-    delay_ms(1U);
+    delay_us(190U);
     gpio_clear(BUZZER_PORT, BUZZER_PIN);
-    delay_ms(1U);
+    delay_us(190U);
   }
 }
 
@@ -335,11 +336,12 @@ void buck_beep_short(uint8_t level) {
   if (level == 0U) {
     return;
   }
-  for (uint8_t i = 0U; i < 10U; i++) {
+  /* Crisp ~59 ms chirp at 2.70 kHz for Pulser ON edge */
+  for (uint16_t i = 0U; i < 160U; i++) {
     gpio_set(BUZZER_PORT, BUZZER_PIN);
-    delay_ms(1U);
+    delay_us(185U);
     gpio_clear(BUZZER_PORT, BUZZER_PIN);
-    delay_ms(1U);
+    delay_us(185U);
   }
 }
 

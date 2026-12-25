@@ -219,7 +219,7 @@ int main(void) {
 
   buck_init();
   usart_diag_init();
-  usart_puts("\n=== OpenIPS3608 FW v1.1.3 ===\n");
+  usart_puts("\n=== OpenIPS3608 FW v1.1.4 ===\n");
 
   input_init();
   adc_monitor_init();
