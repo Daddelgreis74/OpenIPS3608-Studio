@@ -824,6 +824,7 @@ void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx) {
   /* Left Card: Big AA digits, bars, Power & Temp (standby zeroing when OFF) */
   {
     int32_t disp_v = ((out_on == 0U) && (tel->vout_mv < 250L)) ? 0L : tel->vout_mv;
+    int32_t disp_i = ((out_on == 0U) && (tel->iout_ma < 15L)) ? 0L : tel->iout_ma;
     int32_t disp_p = ((out_on == 0U) && (disp_v == 0L)) ? 0L : tel->power_mw;
     uint8_t t_hot = (tel->temp_dc >= 550L) ? 1U : 0U;
 
@@ -831,9 +832,9 @@ void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx) {
     draw_big_diff(18U, 33U, buf, g_prev_v_str, COLOR_CYAN, COLOR_PANEL);
     draw_bar(67U, disp_v, 36000L, &g_prev_bar_v, COLOR_CYAN, COLOR_CYAN_DIM);
 
-    fmt_1_2_aligned(buf, tel->iout_ma, '\0');
+    fmt_1_2_aligned(buf, disp_i, '\0');
     draw_big_diff(18U, 73U, buf, g_prev_i_str, COLOR_GREEN, COLOR_PANEL);
-    draw_bar(107U, tel->iout_ma, 8200L, &g_prev_bar_i, COLOR_GREEN, COLOR_GREEN_DIM);
+    draw_bar(107U, disp_i, 8200L, &g_prev_bar_i, COLOR_GREEN, COLOR_GREEN_DIM);
 
     fmt_tenths(buf, (disp_p + 50L) / 100L, 3U, 'W');
     if (ui_str_eq(buf, g_prev_p_str) == 0U) {

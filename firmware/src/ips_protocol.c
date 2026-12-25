@@ -179,8 +179,23 @@ static void send_usb_status_frame(void) {
   send_frame(CMD_READ, REG_USB_STATUS, buf, 14U);
 }
 
+static int32_t disp_vout_mv(const telemetry_t *tel) {
+  return ((g_state.output_on == 0U) && (tel->vout_mv < 250L)) ? 0L : tel->vout_mv;
+}
+
+static int32_t disp_iout_ma(const telemetry_t *tel) {
+  return ((g_state.output_on == 0U) && (tel->iout_ma < 15L)) ? 0L : tel->iout_ma;
+}
+
+static int32_t disp_power_mw(const telemetry_t *tel, int32_t v_mv) {
+  return ((g_state.output_on == 0U) && (v_mv == 0L)) ? 0L : tel->power_mw;
+}
+
 static void send_all_snapshot(const telemetry_t *tel) {
   uint8_t all[ALL_PAYLOAD_LEN];
+  int32_t dv = disp_vout_mv(tel);
+  int32_t di = disp_iout_ma(tel);
+  int32_t dp = disp_power_mw(tel, dv);
 
   for (uint8_t i = 0U; i < ALL_PAYLOAD_LEN; i++) {
     all[i] = 0U;
@@ -189,9 +204,9 @@ static void send_all_snapshot(const telemetry_t *tel) {
   write_u32_le(&all[0], milli_to_f32_bits(tel->vin_mv));
   write_u32_le(&all[4], g_state.target_v_bits);
   write_u32_le(&all[8], g_state.target_a_bits);
-  write_u32_le(&all[12], milli_to_f32_bits(tel->vout_mv));
-  write_u32_le(&all[16], milli_to_f32_bits(tel->iout_ma));
-  write_u32_le(&all[20], milli_to_f32_bits(tel->power_mw));
+  write_u32_le(&all[12], milli_to_f32_bits(dv));
+  write_u32_le(&all[16], milli_to_f32_bits(di));
+  write_u32_le(&all[20], milli_to_f32_bits(dp));
   write_u32_le(&all[24], milli_to_f32_bits(tel->temp_dc * 100L));
 
   for (uint8_t i = 0U; i < 6U; i++) {
@@ -249,8 +264,8 @@ static void handle_frame(uint8_t cmd, uint8_t reg, const uint8_t *data, uint8_t 
   if (cmd == CMD_READ) {
     switch (reg) {
       case REG_MODEL:       send_str_frame(reg, "IPS3608"); break;
-      case REG_SERIAL:      send_str_frame(reg, "OPENFW-111"); break;
-      case REG_FIRMWARE:    send_str_frame(reg, "OpenFW 1.1.1"); break;
+      case REG_SERIAL:      send_str_frame(reg, "OPENFW-112"); break;
+      case REG_FIRMWARE:    send_str_frame(reg, "OpenFW 1.1.2"); break;
       case REG_USB_STATUS:  send_usb_status_frame(); break;
       case REG_MAX_VOLTAGE: send_u32_le_frame(CMD_READ, reg, F32_36_0); break;
       case REG_MAX_CURRENT: send_u32_le_frame(CMD_READ, reg, F32_8_2); break;
@@ -267,9 +282,12 @@ static void handle_frame(uint8_t cmd, uint8_t reg, const uint8_t *data, uint8_t 
       case REG_CAPACITY_WH: send_u32_le_frame(CMD_READ, reg, milli_to_f32_bits((int32_t)(g_uwh_accum / 1000UL))); break;
       case REG_LIVE_VALUES: {
         uint8_t live[12];
-        write_u32_le(&live[0], milli_to_f32_bits(tel->vout_mv));
-        write_u32_le(&live[4], milli_to_f32_bits(tel->iout_ma));
-        write_u32_le(&live[8], milli_to_f32_bits(tel->power_mw));
+        int32_t dv = disp_vout_mv(tel);
+        int32_t di = disp_iout_ma(tel);
+        int32_t dp = disp_power_mw(tel, dv);
+        write_u32_le(&live[0], milli_to_f32_bits(dv));
+        write_u32_le(&live[4], milli_to_f32_bits(di));
+        write_u32_le(&live[8], milli_to_f32_bits(dp));
         send_frame(CMD_READ, REG_LIVE_VALUES, live, 12U);
         break;
       }

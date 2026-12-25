@@ -866,14 +866,23 @@ function renderHwPresets() {
 }
 
 function applyTelemetry(data) {
+  if (data.outputOn !== undefined) updateOutputState(data.outputOn);
   if (data.inputVoltage !== undefined && Number.isFinite(data.inputVoltage)) {
     state.inputVoltage = data.inputVoltage;
   }
   if (data.voltage !== undefined) state.actualVoltage = data.voltage;
   if (data.current !== undefined) state.actualCurrent = data.current;
   if (data.power !== undefined) state.actualPower = data.power;
+  if (!state.outputOn) {
+    if (state.actualVoltage < 0.25) {
+      state.actualVoltage = 0;
+      state.actualPower = 0;
+    }
+    if (state.actualCurrent < 0.015) {
+      state.actualCurrent = 0;
+    }
+  }
   if (data.temperature !== undefined) state.temperature = data.temperature;
-  if (data.outputOn !== undefined) updateOutputState(data.outputOn);
   if (data.mode !== undefined) state.mode = data.mode;
   if (data.capacityAh !== undefined) state.capacityAh = data.capacityAh;
   if (data.energyWh !== undefined) state.energyWh = data.energyWh;
@@ -984,8 +993,8 @@ function applyTelemetry(data) {
 }
 
 function updateTelemetryDisplays() {
-  elements.dispActualVoltage.textContent = state.actualVoltage.toFixed(3);
-  elements.dispActualCurrent.textContent = state.actualCurrent.toFixed(4);
+  elements.dispActualVoltage.textContent = state.actualVoltage.toFixed(2).padStart(5, '0');
+  elements.dispActualCurrent.textContent = state.actualCurrent.toFixed(2);
   elements.dispActualPower.textContent = state.actualPower.toFixed(2);
 
   // Meter bars
@@ -1065,6 +1074,13 @@ function updateOutputState(on) {
     elements.btnMasterPower.className = 'master-power-btn btn-power-on';
     elements.btnMasterPowerLabel.textContent = t('control.power_on');
   } else {
+    if (state.actualVoltage < 0.25) {
+      state.actualVoltage = 0;
+      state.actualPower = 0;
+    }
+    if (state.actualCurrent < 0.015) {
+      state.actualCurrent = 0;
+    }
     state.startTime = null;
     elements.outputPill.className = 'output-status-pill status-off';
     elements.outputPillText.textContent = t('header.output_off');
@@ -2460,6 +2476,13 @@ function initAutomationEvents() {
     .filter(Boolean)
     .forEach(el => el.addEventListener('change', savePulserConfig));
   if (elements.btnTogglePulser) elements.btnTogglePulser.addEventListener('click', startPulser);
+
+  if (ipsApi && typeof ipsApi.getAppVersion === 'function') {
+    ipsApi.getAppVersion().then((v) => {
+      const badge = document.getElementById('appVersionTag');
+      if (badge && v) badge.textContent = `PRO CONTROL v${v}`;
+    }).catch(() => {});
+  }
 }
 
 function exportCsv() {

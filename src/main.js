@@ -117,6 +117,8 @@ ipcMain.handle('serial:set-auto-select', (_event, enabled) => {
   return autoSelectSerial;
 });
 
+ipcMain.handle('app:version', () => app.getVersion());
+
 ipcMain.handle('serial:list-ports', async () => {
   return await serialManager.listPorts();
 });
