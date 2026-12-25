@@ -922,7 +922,7 @@ void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx) {
       if (act != 0U) {
         lcd_fill_rect(200U, 82U, 2U, 13U, COLOR_CYAN);
       }
-      lcd_draw_ui_str(205U, 82U, "U", (act != 0U) ? COLOR_CYAN : COLOR_MUTED, rbg);
+      lcd_draw_ui_str(205U, 82U, "V-SET", (act != 0U) ? COLOR_CYAN : COLOR_MUTED, rbg);
       lcd_draw_ui_str(257U, 82U, buf, (act != 0U) ? COLOR_CYAN : COLOR_WHITE, rbg);
       if (act != 0U) {
         lcd_fill_rect(k_cursor_x[step_i], 94U, 8U, 2U, COLOR_CYAN);
@@ -944,7 +944,7 @@ void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx) {
       if (act != 0U) {
         lcd_fill_rect(200U, 101U, 2U, 13U, COLOR_GREEN);
       }
-      lcd_draw_ui_str(205U, 101U, "I", (act != 0U) ? COLOR_GREEN : COLOR_MUTED, rbg);
+      lcd_draw_ui_str(205U, 101U, "A-SET", (act != 0U) ? COLOR_GREEN : COLOR_MUTED, rbg);
       lcd_draw_ui_str(257U, 101U, buf, (act != 0U) ? COLOR_GREEN : COLOR_WHITE, rbg);
       if (act != 0U) {
         lcd_fill_rect(k_cursor_x[step_i], 113U, 8U, 2U, COLOR_GREEN);
