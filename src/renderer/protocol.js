@@ -39,8 +39,25 @@ const Register = {
   DEVICE_ID: 0xE1,
   MAX_VOLTAGE: 0xE2,
   MAX_CURRENT: 0xE3,
+  USB_STATUS: 0xE4,
+  USB_CTRL: 0xE5,
   ALL: 0xFF
 };
+
+const UsbProtocolNames = [
+  '5V / Standard',
+  'QC 2.0',
+  'QC 3.0',
+  'FCP',
+  'SCP',
+  'PD Fixed',
+  'PD PPS',
+  'PE 1.1',
+  'PE 2.0',
+  'LVDC',
+  'SFCP',
+  'AFC'
+];
 
 const ProtectionCode = {
   OK: 0,
@@ -279,6 +296,35 @@ class IPS3608Protocol {
   }
 
   /**
+   * Command: Query SW3518S USB-A / USB-C Fast-Charger Status (OpenFW Register 0xE4)
+   */
+  static queryUsbStatus() {
+    return this.buildFrame(CmdType.READ, Register.USB_STATUS, new Uint8Array([0x00]));
+  }
+
+  /**
+   * Command: Configure SW3518S USB-A / USB-C Mode & Max Current (OpenFW Register 0xE5)
+   * mode: 0=AUTO 20V, 1=5V SAFE, 2=PD 9V, 3=PD 12V, 4=PD 20V
+   * maxMa: 500..3000 mA
+   */
+  static setUsbConfig(mode, maxMa) {
+    const m = Math.max(0, Math.min(4, Math.round(Number(mode) || 0)));
+    const ma = Math.max(500, Math.min(3000, Math.round(Number(maxMa) || 3000)));
+    return this.buildFrame(
+      CmdType.WRITE_BYTE,
+      Register.USB_CTRL,
+      new Uint8Array([0x00, m, ma & 0xFF, (ma >> 8) & 0xFF])
+    );
+  }
+
+  /**
+   * Command: Trigger SW3518S USB-PD Hard Reset & PDO Renegotiation (OpenFW Register 0xE5)
+   */
+  static resetUsbPd() {
+    return this.buildFrame(CmdType.WRITE_BYTE, Register.USB_CTRL, new Uint8Array([0x01, 0x00, 0x00, 0x00]));
+  }
+
+  /**
    * Parses an incoming response buffer (looks for 0xF0 sync byte)
    */
   static parseStream(buffer) {
@@ -355,6 +401,33 @@ class IPS3608Protocol {
       telemetry.firmware = String.fromCharCode.apply(null, frame.data).replace(/\0/g, '').trim();
     } else if (frame.register === Register.SERIAL && frame.data.length >= 1) {
       telemetry.serial = String.fromCharCode.apply(null, frame.data).replace(/\0/g, '').trim();
+    } else if (frame.register === Register.USB_STATUS && frame.data.length >= 14) {
+      const d = frame.data;
+      const detected = d[0] !== 0;
+      const portMask = d[1];
+      const protocolCode = d[2];
+      const pdVersion = d[3];
+      const voutMv = d[4] | (d[5] << 8);
+      const icMa = d[6] | (d[7] << 8);
+      const iaMa = d[8] | (d[9] << 8);
+      const mode = d[10];
+      const maxCurrentMa = d[11] | (d[12] << 8);
+      const icVersion = d[13];
+      telemetry.usbCharger = {
+        detected,
+        portC: (portMask & 0x01) !== 0,
+        portA: (portMask & 0x02) !== 0,
+        protocolCode,
+        protocolName: UsbProtocolNames[protocolCode] || '5V / Standard',
+        pdVersion,
+        voltage: voutMv / 1000,
+        currentC: icMa / 1000,
+        currentA: iaMa / 1000,
+        power: (voutMv * (icMa + iaMa)) / 1000000,
+        mode,
+        maxCurrentMa,
+        icVersion
+      };
     } else if (frame.register === Register.OVP_LIMIT && frame.data.length >= 4) {
       telemetry.ovpLimit = this.bytesToFloat(frame.data, 0);
     } else if (frame.register === Register.OCP_LIMIT && frame.data.length >= 4) {
@@ -460,5 +533,5 @@ class IPS3608Protocol {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CmdType, Register, ProtectionCode, IPS3608Protocol };
+  module.exports = { CmdType, Register, ProtectionCode, UsbProtocolNames, IPS3608Protocol };
 }

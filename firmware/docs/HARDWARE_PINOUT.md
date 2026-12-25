@@ -68,7 +68,7 @@ Verifizierte `ST7789V`-Init-Kommandos aus `0x0800EF84–0x0800F104`: `0x11` (SLP
 | **Power-Hold (Systemspannung)** | `PB0` | Output Push-Pull **HIGH** beim Boot | `0x08016DF2` |
 | **Ausgang AUS (`output_off`)** | `PB10` (LOW), `PF4` (HIGH), `PF7` (HIGH) | Push-Pull Outputs | `0x0800FB8C` |
 | **Weitere Steuer-Outputs** | `PF6`, `PB4`, `PA8`, `PD2`, `PC0`, `PC1` | Push-Pull Outputs | `0x08016D44–0x08016E7A` |
-| **Soft-I²C / Aux-Bus** | `PB7`, `PC2` | Push-Pull Outputs (init High) | `0x08019D40–0x08019DB2` |
+| **SW3518S USB-C/A Lader (Soft-I²C)** | `PC2` (`SCL`), `PB7` (`SDA`) | I²C-Adresse `0x3C` (`0x78`/`0x79`), Unlock `0x12`: `0x20→0x40→0x80`, ADC `0x3A/0x3B/0x3C`, Status `0x06/0x08`, Config `0xB0–0xBA` | `0x08019BA0`, `0x0800D8A0` (OpenFW `v1.1.0`) |
 | **Debug / JTAG-Remap** | `PA15`, `PB4` | `IOMUX 0x30100302` (`SWJTAG_MUX=010`, SWD `PA13/PA14` bleibt aktiv) | `0x0800EA1C`, `0x08016E98` |
 
 ### 2.4 Schnittstellen

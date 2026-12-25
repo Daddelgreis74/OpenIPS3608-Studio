@@ -2,6 +2,7 @@
 #include "at32f415_regs.h"
 #include "system_at32f415.h"
 #include "lcd_st7789.h"
+#include "sw3518.h"
 #include "usb_cdc.h"
 
 /* Frame sync & command bytes matching src/renderer/protocol.js */
@@ -37,6 +38,8 @@
 #define REG_FIRMWARE        0xE0U
 #define REG_MAX_VOLTAGE     0xE2U
 #define REG_MAX_CURRENT     0xE3U
+#define REG_USB_STATUS      0xE4U
+#define REG_USB_CTRL        0xE5U
 #define REG_ALL             0xFFU
 
 /* Pre-encoded IEEE-754 float32 constants */
@@ -156,6 +159,26 @@ static void send_str_frame(uint8_t reg, const char *str) {
   send_frame(CMD_READ, reg, buf, len);
 }
 
+static void send_usb_status_frame(void) {
+  const sw3518_status_t *u = sw3518_status();
+  uint8_t buf[14];
+  buf[0]  = u->detected;
+  buf[1]  = u->port_mask;
+  buf[2]  = u->protocol;
+  buf[3]  = u->pd_ver;
+  buf[4]  = (uint8_t)(u->vout_mv & 0xFFU);
+  buf[5]  = (uint8_t)(u->vout_mv >> 8);
+  buf[6]  = (uint8_t)(u->iout_c_ma & 0xFFU);
+  buf[7]  = (uint8_t)(u->iout_c_ma >> 8);
+  buf[8]  = (uint8_t)(u->iout_a_ma & 0xFFU);
+  buf[9]  = (uint8_t)(u->iout_a_ma >> 8);
+  buf[10] = u->cfg_mode;
+  buf[11] = (uint8_t)(u->cfg_max_ma & 0xFFU);
+  buf[12] = (uint8_t)(u->cfg_max_ma >> 8);
+  buf[13] = u->ic_version;
+  send_frame(CMD_READ, REG_USB_STATUS, buf, 14U);
+}
+
 static void send_all_snapshot(const telemetry_t *tel) {
   uint8_t all[ALL_PAYLOAD_LEN];
 
@@ -226,8 +249,9 @@ static void handle_frame(uint8_t cmd, uint8_t reg, const uint8_t *data, uint8_t 
   if (cmd == CMD_READ) {
     switch (reg) {
       case REG_MODEL:       send_str_frame(reg, "IPS3608"); break;
-      case REG_SERIAL:      send_str_frame(reg, "OPENFW-100"); break;
-      case REG_FIRMWARE:    send_str_frame(reg, "OpenFW 1.0.0"); break;
+      case REG_SERIAL:      send_str_frame(reg, "OPENFW-110"); break;
+      case REG_FIRMWARE:    send_str_frame(reg, "OpenFW 1.1.0"); break;
+      case REG_USB_STATUS:  send_usb_status_frame(); break;
       case REG_MAX_VOLTAGE: send_u32_le_frame(CMD_READ, reg, F32_36_0); break;
       case REG_MAX_CURRENT: send_u32_le_frame(CMD_READ, reg, F32_8_2); break;
       case REG_INPUT_VOLTAGE: send_u32_le_frame(CMD_READ, reg, milli_to_f32_bits(tel->vin_mv)); break;
@@ -335,6 +359,17 @@ static void handle_frame(uint8_t cmd, uint8_t reg, const uint8_t *data, uint8_t 
     } else if ((reg == REG_OUTPUT_STATE) && (len >= 1U)) {
       ips_protocol_set_output((data[0] != 0U) ? 1U : 0U);
       send_frame(cmd, REG_OUTPUT_STATE, &g_state.output_on, 1U);
+    } else if ((reg == REG_USB_CTRL) && (len >= 1U)) {
+      if (data[0] == 1U) {
+        sw3518_pd_reset();
+      } else if (len >= 4U) {
+        uint8_t mode = data[1];
+        uint16_t max_ma = (uint16_t)data[2] | ((uint16_t)data[3] << 8);
+        sw3518_apply_config(mode, max_ma);
+        g_settings_dirty = 1U;
+      }
+      sw3518_poll();
+      send_usb_status_frame();
     } else if ((reg >= 0xC5U && reg <= 0xD0U) && (len >= 4U)) {
       uint8_t idx = (uint8_t)(reg - 0xC5U);
       uint8_t slot = (uint8_t)(idx >> 1);

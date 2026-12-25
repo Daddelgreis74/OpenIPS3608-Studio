@@ -111,6 +111,10 @@ const state = {
     serial: ''
   },
 
+  // SW3518S USB-C / USB-A Fast Charger (OpenFW v1.1+)
+  usbCharger: null,
+  usbPollTick: 0,
+
   // GitHub Updater
   updateInfo: null,
   updating: false
@@ -201,10 +205,25 @@ const elements = {
   tabBtnSweep: document.getElementById('tabBtnSweep'),
   tabBtnSequencer: document.getElementById('tabBtnSequencer'),
   tabBtnPulser: document.getElementById('tabBtnPulser'),
+  tabBtnUsb: document.getElementById('tabBtnUsb'),
   tabPaneScope: document.getElementById('tabPaneScope'),
   tabPaneSweep: document.getElementById('tabPaneSweep'),
   tabPaneSequencer: document.getElementById('tabPaneSequencer'),
   tabPanePulser: document.getElementById('tabPanePulser'),
+  tabPaneUsb: document.getElementById('tabPaneUsb'),
+  usbChipBadge: document.getElementById('usbChipBadge'),
+  usbProtoBadge: document.getElementById('usbProtoBadge'),
+  usbPortCBadge: document.getElementById('usbPortCBadge'),
+  usbPortABadge: document.getElementById('usbPortABadge'),
+  dispUsbVoltage: document.getElementById('dispUsbVoltage'),
+  dispUsbCurrentC: document.getElementById('dispUsbCurrentC'),
+  dispUsbCurrentA: document.getElementById('dispUsbCurrentA'),
+  dispUsbPower: document.getElementById('dispUsbPower'),
+  usbModeSelect: document.getElementById('usbModeSelect'),
+  usbMaxCurrent: document.getElementById('usbMaxCurrent'),
+  usbStatusText: document.getElementById('usbStatusText'),
+  btnResetUsbPd: document.getElementById('btnResetUsbPd'),
+  btnApplyUsbConfig: document.getElementById('btnApplyUsbConfig'),
   automationRunningBadge: document.getElementById('automationRunningBadge'),
   pulserWaveform: document.getElementById('pulserWaveform'),
   pulserVoltage: document.getElementById('pulserVoltage'),
@@ -690,7 +709,9 @@ async function disconnectSerial(skipUnlock = false) {
   refreshPortList();
   state.protection = { code: 0, ovp: false, ocp: false, opp: false, otp: false, scp: false, lvp: false };
   state.deviceInfo = { model: 'IPS3608', firmware: '', serial: '' };
+  state.usbCharger = null;
   updateTelemetryDisplays();
+  updateUsbChargerUI();
   renderHwPresets();
   updateAutomationUI();
   if (elements.dispBuzzerVal) {
@@ -789,6 +810,10 @@ function startPolling() {
 
     if (state.keyLocked) {
       sendFrame(IPS3608Protocol.queryAll(), false);
+      state.usbPollTick = (state.usbPollTick + 1) % 4;
+      if (state.usbPollTick === 0 && (state.activeTab === 'usb' || String(state.deviceInfo.firmware || '').includes('OpenFW'))) {
+        sendFrame(IPS3608Protocol.queryUsbStatus(), true);
+      }
     }
 
     if (state.connected) {
@@ -937,6 +962,11 @@ function applyTelemetry(data) {
     if (data.protection.code !== 0 && state.automation.active) {
       stopAutomation('protection');
     }
+  }
+
+  if (data.usbCharger) {
+    state.usbCharger = data.usbCharger;
+    updateUsbChargerUI();
   }
 
   updateTelemetryDisplays();
@@ -1564,6 +1594,7 @@ function refreshDynamicTexts() {
   updateUpdaterUI();
   updateOutputState(state.outputOn);
   updateTelemetryDisplays();
+  updateUsbChargerUI();
   renderHwPresets();
   updateAutomationUI();
   if (elements.dispBuzzerVal) {
@@ -1939,13 +1970,15 @@ function switchScopeTab(tabName) {
     scope: elements.tabPaneScope,
     sweep: elements.tabPaneSweep,
     sequencer: elements.tabPaneSequencer,
-    pulser: elements.tabPanePulser
+    pulser: elements.tabPanePulser,
+    usb: elements.tabPaneUsb
   };
   const btns = {
     scope: elements.tabBtnScope,
     sweep: elements.tabBtnSweep,
     sequencer: elements.tabBtnSequencer,
-    pulser: elements.tabBtnPulser
+    pulser: elements.tabBtnPulser,
+    usb: elements.tabBtnUsb
   };
   Object.keys(panes).forEach((key) => {
     if (panes[key]) panes[key].classList.toggle('hidden', key !== tabName);
@@ -1959,6 +1992,45 @@ function switchScopeTab(tabName) {
   }
   if (tabName === 'scope') {
     resizeCanvas();
+  } else if (tabName === 'usb' && state.connected) {
+    sendFrame(IPS3608Protocol.queryUsbStatus(), true);
+  }
+}
+
+function updateUsbChargerUI() {
+  const u = state.usbCharger;
+  if (elements.usbChipBadge) {
+    if (!u) {
+      elements.usbChipBadge.textContent = t('usb.need_openfw');
+      elements.usbChipBadge.className = 'badge badge-temp';
+    } else if (u.detected) {
+      elements.usbChipBadge.textContent = t('usb.chip_ok');
+      elements.usbChipBadge.className = 'badge badge-metering-on';
+    } else {
+      elements.usbChipBadge.textContent = t('usb.chip_missing');
+      elements.usbChipBadge.className = 'badge badge-cc';
+    }
+  }
+  if (elements.usbProtoBadge) {
+    elements.usbProtoBadge.textContent = u && u.detected
+      ? (u.protocolName + (u.protocolCode === 5 || u.protocolCode === 6 ? ` (PD${u.pdVersion})` : ''))
+      : '5V / Standard';
+  }
+  if (elements.usbPortCBadge) {
+    elements.usbPortCBadge.classList.toggle('flag-active-c', Boolean(u && u.portC));
+  }
+  if (elements.usbPortABadge) {
+    elements.usbPortABadge.classList.toggle('flag-active-a', Boolean(u && u.portA));
+  }
+  if (elements.dispUsbVoltage) elements.dispUsbVoltage.textContent = (u ? u.voltage : 0).toFixed(2);
+  if (elements.dispUsbCurrentC) elements.dispUsbCurrentC.textContent = (u ? u.currentC : 0).toFixed(2);
+  if (elements.dispUsbCurrentA) elements.dispUsbCurrentA.textContent = (u ? u.currentA : 0).toFixed(2);
+  if (elements.dispUsbPower) elements.dispUsbPower.textContent = (u ? u.power : 0).toFixed(1);
+  if (u && elements.usbModeSelect && document.activeElement !== elements.usbModeSelect) {
+    elements.usbModeSelect.value = String(u.mode);
+  }
+  if (u && elements.usbMaxCurrent && document.activeElement !== elements.usbMaxCurrent) {
+    elements.usbMaxCurrent.value = (u.maxCurrentMa / 1000).toFixed(2);
   }
 }
 
@@ -2300,6 +2372,32 @@ function initAutomationEvents() {
   if (elements.tabBtnSweep) elements.tabBtnSweep.addEventListener('click', () => switchScopeTab('sweep'));
   if (elements.tabBtnSequencer) elements.tabBtnSequencer.addEventListener('click', () => switchScopeTab('sequencer'));
   if (elements.tabBtnPulser) elements.tabBtnPulser.addEventListener('click', () => switchScopeTab('pulser'));
+  if (elements.tabBtnUsb) elements.tabBtnUsb.addEventListener('click', () => switchScopeTab('usb'));
+
+  if (elements.btnApplyUsbConfig) {
+    elements.btnApplyUsbConfig.addEventListener('click', () => {
+      if (!state.connected) {
+        if (elements.usbStatusText) elements.usbStatusText.textContent = t('usb.need_openfw');
+        return;
+      }
+      const mode = parseInt(elements.usbModeSelect ? elements.usbModeSelect.value : '0', 10) || 0;
+      const amps = Math.max(0.5, Math.min(3.0, parseFloat(elements.usbMaxCurrent ? elements.usbMaxCurrent.value : '3.0') || 3.0));
+      ensurePcControlMode();
+      sendFrame(IPS3608Protocol.setUsbConfig(mode, Math.round(amps * 1000)), true);
+      if (elements.usbStatusText) elements.usbStatusText.textContent = t('usb.applied');
+    });
+  }
+  if (elements.btnResetUsbPd) {
+    elements.btnResetUsbPd.addEventListener('click', () => {
+      if (!state.connected) {
+        if (elements.usbStatusText) elements.usbStatusText.textContent = t('usb.need_openfw');
+        return;
+      }
+      ensurePcControlMode();
+      sendFrame(IPS3608Protocol.resetUsbPd(), true);
+      if (elements.usbStatusText) elements.usbStatusText.textContent = t('usb.reset_sent');
+    });
+  }
 
   try {
     const savedSweep = JSON.parse(localStorage.getItem('ips3608SweepConfig') || 'null');

@@ -3,6 +3,7 @@
 #include "ips_protocol.h"
 #include "buck_ctrl.h"
 #include "pulser.h"
+#include "sw3518.h"
 #include "usb_cdc.h"
 #include "board_ips3608.h"
 
@@ -428,7 +429,7 @@ void ui_draw_static(const ui_ctx_t *ctx) {
   lcd_draw_hline(0U, 23U, 146U, COLOR_CYAN_DIM);
   lcd_draw_med_str(8U, 4U, "OpenIPS3608", COLOR_WHITE, COLOR_HEADER);
   lcd_draw_ui_str(152U, 6U, "IN ", COLOR_MUTED, COLOR_HEADER);
-  lcd_draw_ui_str(278U, 6U, "v1.0", COLOR_CYAN, COLOR_HEADER);
+  lcd_draw_ui_str(278U, 6U, "v1.1", COLOR_CYAN, COLOR_HEADER);
 
   /* Left Telemetry Card */
   lcd_fill_round_rect(4U, 28U, 186U, 106U, 4U, COLOR_PANEL);
@@ -648,6 +649,11 @@ void ui_draw_live(const telemetry_t *tel, ui_ctx_t *ctx) {
       ui_draw_pulser(ctx);
       ctx->panel_dirty = 0U;
     }
+  } else if (ctx->view_mode == UI_VIEW_USB) {
+    if (ctx->panel_dirty != 0U) {
+      ui_draw_usb(ctx);
+      ctx->panel_dirty = 0U;
+    }
   }
 
   /* Footer: diagnostics or keycap pills */
@@ -717,50 +723,58 @@ void ui_draw_menu(const ui_ctx_t *ctx) {
   lcd_draw_ui_str(12U, 141U, (de != 0U) ? "EINSTELLUNGEN" : "SETTINGS", COLOR_CYAN, COLOR_PANEL);
   lcd_draw_ui_str(212U, 141U, (de != 0U) ? "BACK:Zurueck" : "BACK:Exit   ", COLOR_MUTED, COLOR_PANEL);
 
-  for (uint8_t row = 0U; row < 6U; row++) {
-    uint16_t y = (uint16_t)(154U + (row * 11U));
-    uint8_t sel = (ctx->menu_cursor == row) ? 1U : 0U;
-    uint16_t bg = (sel != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
-    uint16_t fg = (sel != 0U) ? COLOR_WHITE : COLOR_MUTED;
-    const char *lbl = "";
-    const char *val = "";
+  {
+    uint8_t top = (ctx->menu_cursor >= 6U) ? 1U : 0U;
+    for (uint8_t slot = 0U; slot < 6U; slot++) {
+      uint8_t row = (uint8_t)(top + slot);
+      uint16_t y = (uint16_t)(154U + (slot * 11U));
+      uint8_t sel = (ctx->menu_cursor == row) ? 1U : 0U;
+      uint16_t bg = (sel != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
+      uint16_t fg = (sel != 0U) ? COLOR_WHITE : COLOR_MUTED;
+      const char *lbl = "";
+      const char *val = "";
 
-    lcd_fill_round_rect(10U, y, 300U, 11U, 2U, bg);
-    if (sel != 0U) {
-      lcd_fill_rect(11U, (uint16_t)(y + 1U), 2U, 9U, COLOR_CYAN);
+      lcd_fill_round_rect(10U, y, 300U, 11U, 2U, bg);
+      if (sel != 0U) {
+        lcd_fill_rect(11U, (uint16_t)(y + 1U), 2U, 9U, COLOR_CYAN);
+      }
+
+      switch (row) {
+        case 0U:
+          lbl = "Pulser";
+          val = (de != 0U) ? "[OK=OEFFNEN]" : "[OK=OPEN]";
+          break;
+        case 1U:
+          lbl = (de != 0U) ? "USB-Lader" : "USB Charger";
+          val = (de != 0U) ? "[OK=OEFFNEN]" : "[OK=OPEN]";
+          break;
+        case 2U:
+          lbl = (de != 0U) ? "Sprache" : "Language";
+          val = (de != 0U) ? "< DE >" : "< EN >";
+          break;
+        case 3U:
+          lbl = "Buzzer";
+          val = (st->buzzer != 0U) ? ((de != 0U) ? "< EIN >" : "< ON >")
+                                   : ((de != 0U) ? "< AUS >" : "< OFF >");
+          break;
+        case 4U:
+          lbl = (de != 0U) ? "Preset laden" : "Load Preset";
+          val = preset_lbl;
+          break;
+        case 5U:
+          lbl = (de != 0U) ? "Diagnose-Zeile" : "Diagnostics";
+          val = (ctx->diag_enabled != 0U) ? ((de != 0U) ? "< EIN >" : "< ON >")
+                                          : ((de != 0U) ? "< AUS >" : "< OFF >");
+          break;
+        default:
+          lbl = "USB-Bootloader";
+          val = (de != 0U) ? "[OK=START]" : "[OK=ENTER]";
+          break;
+      }
+
+      lcd_draw_ui_str(20U, y, lbl, fg, bg);
+      lcd_draw_ui_str(208U, y, val, (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
     }
-
-    switch (row) {
-      case 0U:
-        lbl = "Pulser";
-        val = (de != 0U) ? "[OK=OEFFNEN]" : "[OK=OPEN]";
-        break;
-      case 1U:
-        lbl = (de != 0U) ? "Sprache" : "Language";
-        val = (de != 0U) ? "< DE >" : "< EN >";
-        break;
-      case 2U:
-        lbl = "Buzzer";
-        val = (st->buzzer != 0U) ? ((de != 0U) ? "< EIN >" : "< ON >")
-                                 : ((de != 0U) ? "< AUS >" : "< OFF >");
-        break;
-      case 3U:
-        lbl = (de != 0U) ? "Preset laden" : "Load Preset";
-        val = preset_lbl;
-        break;
-      case 4U:
-        lbl = (de != 0U) ? "Diagnose-Zeile" : "Diagnostics";
-        val = (ctx->diag_enabled != 0U) ? ((de != 0U) ? "< EIN >" : "< ON >")
-                                        : ((de != 0U) ? "< AUS >" : "< OFF >");
-        break;
-      default:
-        lbl = "USB-Bootloader";
-        val = (de != 0U) ? "[OK=START]" : "[OK=ENTER]";
-        break;
-    }
-
-    lcd_draw_ui_str(20U, y, lbl, fg, bg);
-    lcd_draw_ui_str(208U, y, val, (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
   }
 }
 
@@ -828,5 +842,75 @@ void ui_draw_pulser(const ui_ctx_t *ctx) {
 
     lcd_draw_ui_str(20U, y, lbl, fg, bg);
     lcd_draw_ui_str(208U, y, val, (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
+  }
+}
+
+void ui_draw_usb(const ui_ctx_t *ctx) {
+  static const char *k_modes[5] = {
+    "< AUTO 20V >", "< 5V SAFE > ", "< PD 9V >   ", "< PD 12V >  ", "< PD 20V >  "
+  };
+  const uint8_t de = (ctx->language == 0U) ? 1U : 0U;
+  const sw3518_status_t *u = sw3518_status();
+  char vbuf[12];
+  char cbuf[12];
+  char abuf[12];
+  char pbuf[12];
+  char mbuf[12];
+
+  fmt_2_2(vbuf, (int32_t)u->vout_mv, 'V');
+  fmt_1_2_aligned(cbuf, (int32_t)u->iout_c_ma, 'A');
+  fmt_1_2_aligned(abuf, (int32_t)u->iout_a_ma, 'A');
+  fmt_tenths(pbuf, (int32_t)((u->power_mw + 50UL) / 100UL), 2U, 'W');
+  fmt_1_2_aligned(mbuf, (int32_t)u->cfg_max_ma, 'A');
+
+  lcd_fill_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_PANEL);
+  lcd_draw_round_rect(4U, 138U, 312U, 84U, 4U, COLOR_CYAN);
+
+  lcd_draw_ui_str(12U, 141U, (de != 0U) ? "USB-LADER" : "USB CHARGER", COLOR_CYAN, COLOR_PANEL);
+  {
+    const char *pname = (u->detected != 0U) ? sw3518_proto_name(u->protocol) : "N/A";
+    lcd_fill_round_rect(114U, 139U, 58U, 13U, 2U, COLOR_PANEL_ALT);
+    lcd_draw_round_rect(114U, 139U, 58U, 13U, 2U, (u->detected != 0U) ? COLOR_GREEN : COLOR_BORDER);
+    lcd_draw_ui_str(119U, 140U, pname, (u->detected != 0U) ? COLOR_GREEN : COLOR_MUTED, COLOR_PANEL_ALT);
+  }
+  lcd_draw_ui_str(228U, 141U, "BACK:Scope", COLOR_MUTED, COLOR_PANEL);
+
+  /* Live USB telemetry strip */
+  lcd_fill_round_rect(10U, 154U, 300U, 15U, 2U, COLOR_BG);
+  lcd_draw_round_rect(10U, 154U, 300U, 15U, 2U, COLOR_BORDER);
+  lcd_draw_ui_str(14U,  156U, "V:", COLOR_MUTED, COLOR_BG);
+  lcd_draw_ui_str(30U,  156U, vbuf, COLOR_CYAN, COLOR_BG);
+  lcd_draw_ui_str(86U,  156U, "C:", ((u->port_mask & 1U) != 0U) ? COLOR_GREEN : COLOR_MUTED, COLOR_BG);
+  lcd_draw_ui_str(98U,  156U, cbuf, COLOR_GREEN, COLOR_BG);
+  lcd_draw_ui_str(158U, 156U, "A:", ((u->port_mask & 2U) != 0U) ? COLOR_AMBER : COLOR_MUTED, COLOR_BG);
+  lcd_draw_ui_str(170U, 156U, abuf, COLOR_AMBER, COLOR_BG);
+  lcd_draw_ui_str(260U, 156U, pbuf, COLOR_WHITE, COLOR_BG);
+
+  for (uint8_t row = 0U; row < 3U; row++) {
+    uint16_t y = (uint16_t)(173U + (row * 14U));
+    uint8_t sel = (ctx->usb_cursor == row) ? 1U : 0U;
+    uint16_t bg = (sel != 0U) ? COLOR_SEL_BG : COLOR_PANEL;
+    uint16_t fg = (sel != 0U) ? COLOR_WHITE : COLOR_MUTED;
+    const char *lbl = "";
+    const char *val = "";
+
+    lcd_fill_round_rect(10U, y, 300U, 13U, 2U, bg);
+    if (sel != 0U) {
+      lcd_fill_rect(11U, (uint16_t)(y + 1U), 2U, 11U, COLOR_CYAN);
+    }
+
+    if (row == 0U) {
+      lbl = (de != 0U) ? "Modus" : "Mode";
+      val = k_modes[u->cfg_mode % 5U];
+    } else if (row == 1U) {
+      lbl = (de != 0U) ? "Max Strom" : "Max Curr";
+      val = mbuf;
+    } else {
+      lbl = "PD Reset";
+      val = (de != 0U) ? "[OK=NEU START]" : "[OK=RENEGOTIATE]";
+    }
+
+    lcd_draw_ui_str(20U, (uint16_t)(y + 1U), lbl, fg, bg);
+    lcd_draw_ui_str(178U, (uint16_t)(y + 1U), val, (sel != 0U) ? COLOR_AMBER : COLOR_WHITE, bg);
   }
 }

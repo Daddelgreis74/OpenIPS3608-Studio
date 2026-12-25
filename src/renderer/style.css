@@ -1684,6 +1684,81 @@ body {
   background: var(--bg-header);
 }
 
+/* SW3518S USB-C / USB-A Charger Tab */
+.usb-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+}
+
+.usb-port-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.usb-port-pills .flag-pill {
+  padding: 0 10px;
+  height: 22px;
+}
+
+.flag-active-c {
+  background: var(--color-green-dim) !important;
+  border-color: var(--color-green-line) !important;
+  color: var(--color-green) !important;
+}
+
+.flag-active-c::before {
+  background: var(--color-green) !important;
+  box-shadow: 0 0 6px rgba(43, 227, 138, 0.7);
+}
+
+.flag-active-a {
+  background: var(--color-amber-dim) !important;
+  border-color: var(--color-amber-line) !important;
+  color: var(--color-amber) !important;
+}
+
+.flag-active-a::before {
+  background: var(--color-amber) !important;
+  box-shadow: 0 0 6px rgba(245, 179, 46, 0.7);
+}
+
+.usb-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.usb-mini-card {
+  padding: 10px 12px;
+}
+
+.usb-val {
+  font-size: 1.95rem;
+}
+
+.usb-power-card {
+  border-left-color: var(--text-secondary);
+}
+
+.usb-power-card .meter-value,
+.usb-power-card .meter-unit-inline {
+  color: var(--text-main);
+}
+
+.usb-action-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ==========================================================================
    Responsive & Windows 11 Snap Layouts
    ========================================================================== */

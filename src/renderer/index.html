@@ -23,7 +23,7 @@
       </div>
       <div class="brand-text">
         <h1>OpenIPS3608 <span>STUDIO</span></h1>
-        <span class="version-tag">PRO CONTROL v2.1.0</span>
+        <span class="version-tag">PRO CONTROL v2.2.0</span>
         <button id="btnCheckUpdate" class="btn-update-chip" data-i18n-title="updater.check_title" title="Auf GitHub nach neuer Version suchen">
           <svg class="chip-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           <span id="btnCheckUpdateText" data-i18n="updater.check">Update</span>
@@ -273,6 +273,7 @@
             <button id="tabBtnSweep" class="panel-tab" data-tab="sweep" type="button" data-i18n="tabs.sweep">Sweep</button>
             <button id="tabBtnSequencer" class="panel-tab" data-tab="sequencer" type="button" data-i18n="tabs.sequencer">Sequencer</button>
             <button id="tabBtnPulser" class="panel-tab" data-tab="pulser" type="button" data-i18n="tabs.pulser">Pulser</button>
+            <button id="tabBtnUsb" class="panel-tab" data-tab="usb" type="button" data-i18n="tabs.usb">USB-C/A</button>
           </div>
           <span id="automationRunningBadge" class="automation-running-badge hidden"></span>
           <div id="scopeLegendGroup" class="scope-legend-items">
@@ -428,6 +429,87 @@
         <div class="logger-bar">
           <span id="pulserProgressText" class="log-info" data-i18n="pulser.idle">Bereit</span>
           <button id="btnTogglePulser" class="btn btn-primary" type="button" data-i18n="pulser.start_btn">▶ Pulser starten</button>
+        </div>
+      </div>
+
+      <!-- TAB 5: SW3518S USB-C / USB-A Fast Charger -->
+      <div id="tabPaneUsb" class="tab-pane automation-pane hidden">
+        <div class="usb-status-strip">
+          <span id="usbChipBadge" class="badge badge-temp" data-i18n="usb.need_openfw">OpenFW v1.1+ benötigt</span>
+          <span id="usbProtoBadge" class="badge badge-cv">5V / Standard</span>
+          <div class="usb-port-pills">
+            <span id="usbPortCBadge" class="flag-pill" data-i18n="usb.port_c">USB-C</span>
+            <span id="usbPortABadge" class="flag-pill" data-i18n="usb.port_a">USB-A</span>
+          </div>
+        </div>
+
+        <div class="usb-metrics-grid">
+          <div class="meter-card meter-voltage usb-mini-card">
+            <div class="meter-meta">
+              <span class="meter-title" data-i18n="usb.voltage">USB-Spannung</span>
+            </div>
+            <div class="meter-readout-row">
+              <div class="meter-value usb-val" id="dispUsbVoltage">0.00</div>
+              <span class="meter-unit-inline">V</span>
+            </div>
+          </div>
+
+          <div class="meter-card meter-current usb-mini-card">
+            <div class="meter-meta">
+              <span class="meter-title" data-i18n="usb.current_c">Strom USB-C</span>
+            </div>
+            <div class="meter-readout-row">
+              <div class="meter-value usb-val" id="dispUsbCurrentC">0.00</div>
+              <span class="meter-unit-inline">A</span>
+            </div>
+          </div>
+
+          <div class="meter-card meter-power usb-mini-card">
+            <div class="meter-meta">
+              <span class="meter-title" data-i18n="usb.current_a">Strom USB-A</span>
+            </div>
+            <div class="meter-readout-row">
+              <div class="meter-value usb-val" id="dispUsbCurrentA">0.00</div>
+              <span class="meter-unit-inline">A</span>
+            </div>
+          </div>
+
+          <div class="meter-card usb-power-card usb-mini-card">
+            <div class="meter-meta">
+              <span class="meter-title" data-i18n="usb.power">Ladeleistung</span>
+            </div>
+            <div class="meter-readout-row">
+              <div class="meter-value usb-val" id="dispUsbPower">0.0</div>
+              <span class="meter-unit-inline">W</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="automation-form">
+          <div class="automation-grid">
+            <label class="auto-field">
+              <span data-i18n="usb.mode_label">Lade-Modus / Protokoll-Limit</span>
+              <select id="usbModeSelect" class="timebase-select">
+                <option value="0" data-i18n="usb.mode_auto">Auto (Alle Protokolle, bis 20 V)</option>
+                <option value="1" data-i18n="usb.mode_5v">Nur 5 V (Safe Mode)</option>
+                <option value="2" data-i18n="usb.mode_pd9">PD max. 9 V</option>
+                <option value="3" data-i18n="usb.mode_pd12">PD max. 12 V</option>
+                <option value="4" data-i18n="usb.mode_pd20">PD max. 20 V + PPS</option>
+              </select>
+            </label>
+            <label class="auto-field">
+              <span data-i18n="usb.max_current">Max. Strom (A)</span>
+              <input type="number" id="usbMaxCurrent" min="0.5" max="3.0" step="0.05" value="3.00">
+            </label>
+          </div>
+        </div>
+
+        <div class="logger-bar">
+          <span id="usbStatusText" class="log-info" data-i18n="usb.idle">Bereit</span>
+          <div class="usb-action-group">
+            <button id="btnResetUsbPd" class="btn btn-secondary" type="button" data-i18n="usb.reset_btn">PD Neu aushandeln</button>
+            <button id="btnApplyUsbConfig" class="btn btn-primary" type="button" data-i18n="usb.apply_btn">Übernehmen</button>
+          </div>
         </div>
       </div>
     </section>

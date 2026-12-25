@@ -15,6 +15,7 @@ C_SRCS := \
 	src/buck_ctrl.c \
 	src/flash_store.c \
 	src/pulser.c \
+	src/sw3518.c \
 	src/ui_dashboard.c \
 	src/usart_diag.c \
 	src/usb_cdc.c \

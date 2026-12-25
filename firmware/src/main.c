@@ -7,6 +7,7 @@
 #include "buck_ctrl.h"
 #include "flash_store.h"
 #include "pulser.h"
+#include "sw3518.h"
 #include "ui_dashboard.h"
 #include "usart_diag.h"
 #include "usb_cdc.h"
@@ -56,7 +57,13 @@ static void handle_menu_action(ui_ctx_t *ui, int8_t dir, uint8_t activate,
         ui->panel_dirty = 1U;
       }
       break;
-    case 1U: /* Language DE / EN */
+    case 1U: /* Open USB Charger screen */
+      if (activate != 0U) {
+        ui->view_mode = UI_VIEW_USB;
+        ui->panel_dirty = 1U;
+      }
+      break;
+    case 2U: /* Language DE / EN */
       if ((dir != 0) || (activate != 0U)) {
         ui->language ^= 1U;
         ui->panel_dirty = 1U;
@@ -64,7 +71,7 @@ static void handle_menu_action(ui_ctx_t *ui, int8_t dir, uint8_t activate,
         *save_due_ms = now + 1500UL;
       }
       break;
-    case 2U: /* Buzzer ON / OFF */
+    case 3U: /* Buzzer ON / OFF */
       if ((dir != 0) || (activate != 0U)) {
         ips_protocol_set_buzzer(ips_protocol_buzzer() ^ 1U);
         ui->panel_dirty = 1U;
@@ -72,7 +79,7 @@ static void handle_menu_action(ui_ctx_t *ui, int8_t dir, uint8_t activate,
         *save_due_ms = now + 1500UL;
       }
       break;
-    case 3U: /* Preset M1..M6 */
+    case 4U: /* Preset M1..M6 */
       if (dir > 0) {
         ui->preset_slot = (uint8_t)((ui->preset_slot + 1U) % 6U);
         ui->panel_dirty = 1U;
@@ -88,20 +95,52 @@ static void handle_menu_action(ui_ctx_t *ui, int8_t dir, uint8_t activate,
         *save_due_ms = now + 1500UL;
       }
       break;
-    case 4U: /* Diagnostics footer ON / OFF */
+    case 5U: /* Diagnostics footer ON / OFF */
       if ((dir != 0) || (activate != 0U)) {
         ui->diag_enabled ^= 1U;
         ui->panel_dirty = 1U;
         lcd_fill_rect(0U, 222U, LCD_WIDTH, 18U, COLOR_BG);
       }
       break;
-    case 5U: /* USB-Bootloader */
+    case 6U: /* USB-Bootloader */
       if (activate != 0U) {
         system_reboot_bootloader();
       }
       break;
     default:
       break;
+  }
+}
+
+static void handle_usb_action(ui_ctx_t *ui, int8_t dir, uint8_t activate,
+                              uint8_t *save_pending, uint32_t *save_due_ms, uint32_t now) {
+  const sw3518_status_t *u = sw3518_status();
+  if (ui->usb_cursor == 0U && dir != 0) {
+    int32_t m = (int32_t)u->cfg_mode + ((dir > 0) ? 1L : -1L);
+    if (m < 0L) {
+      m = 4L;
+    } else if (m > 4L) {
+      m = 0L;
+    }
+    sw3518_apply_config((uint8_t)m, u->cfg_max_ma);
+    ui->panel_dirty = 1U;
+    *save_pending = 1U;
+    *save_due_ms = now + 1500UL;
+  } else if (ui->usb_cursor == 1U && dir != 0) {
+    int32_t ma = (int32_t)u->cfg_max_ma + ((dir > 0) ? 250L : -250L);
+    if (ma < 500L) {
+      ma = 500L;
+    } else if (ma > 3000L) {
+      ma = 3000L;
+    }
+    sw3518_apply_config(u->cfg_mode, (uint16_t)ma);
+    ui->panel_dirty = 1U;
+    *save_pending = 1U;
+    *save_due_ms = now + 1500UL;
+  } else if (ui->usb_cursor == 2U && activate != 0U) {
+    sw3518_pd_reset();
+    buck_beep_pulse(ips_protocol_buzzer());
+    ui->panel_dirty = 1U;
   }
 }
 
@@ -177,7 +216,7 @@ int main(void) {
 
   buck_init();
   usart_diag_init();
-  usart_puts("\n=== OpenIPS3608 FW v1.0.0 ===\n");
+  usart_puts("\n=== OpenIPS3608 FW v1.1.0 ===\n");
 
   input_init();
   adc_monitor_init();
@@ -195,6 +234,7 @@ int main(void) {
   ui.panel_dirty   = 0U;
   ui.menu_cursor   = 0U;
   ui.pulser_cursor = 0U;
+  ui.usb_cursor    = 0U;
   ui.preset_slot   = 0U;
   ui.raw_keys      = 0U;
   ui.last_key      = 0U;
@@ -203,6 +243,12 @@ int main(void) {
   telemetry_set_user_cal(cfg.user_cal_active, cfg.user_vout_scale_permil, cfg.user_vout_offset_mv);
   ips_protocol_load_settings(&cfg);
   pulser_init(&cfg);
+  {
+    uint8_t usb_mode = (uint8_t)(cfg.reserved0 & 0xFFU);
+    uint8_t usb_step = (uint8_t)((cfg.reserved0 >> 8) & 0xFFU);
+    uint16_t usb_ma = (usb_step >= 10U && usb_step <= 60U) ? (uint16_t)((uint16_t)usb_step * 50U) : 3000U;
+    sw3518_init(usb_mode, usb_ma);
+  }
   usb_cdc_init();
 
   /* Draw complete initial dashboard BEFORE turning backlight ON (no white flash) */
@@ -246,14 +292,16 @@ int main(void) {
       if (ui.view_mode == UI_VIEW_MENU) {
         int32_t c = (int32_t)ui.menu_cursor + (enc_delta > 0 ? 1L : -1L);
         if (c < 0L) {
-          c = 5L;
-        } else if (c > 5L) {
+          c = 6L;
+        } else if (c > 6L) {
           c = 0L;
         }
         ui.menu_cursor = (uint8_t)c;
         ui.panel_dirty = 1U;
       } else if (ui.view_mode == UI_VIEW_PULSER) {
         handle_pulser_adjust(&ui, (enc_delta > 0) ? 1 : -1, &save_pending, &save_due_ms, now);
+      } else if (ui.view_mode == UI_VIEW_USB) {
+        handle_usb_action(&ui, (enc_delta > 0) ? 1 : -1, 0U, &save_pending, &save_due_ms, now);
       } else {
         int32_t delta = (int32_t)enc_delta * step_val;
         if (ui.active_field == 0U) {
@@ -298,6 +346,9 @@ int main(void) {
         } else if (ui.view_mode == UI_VIEW_PULSER) {
           ui.view_mode = UI_VIEW_SCOPE;
           ui_draw_static(&ui);
+        } else if (ui.view_mode == UI_VIEW_USB) {
+          ui.view_mode = UI_VIEW_SCOPE;
+          ui_draw_static(&ui);
         } else if (ui.view_mode == UI_VIEW_MENU) {
           ui.view_mode = UI_VIEW_SCOPE;
           ui_draw_static(&ui);
@@ -307,11 +358,11 @@ int main(void) {
         }
       } else if (ui.view_mode == UI_VIEW_MENU) {
         if ((edges & KEY_UP_BIT) != 0U) {
-          ui.menu_cursor = (ui.menu_cursor > 0U) ? (uint8_t)(ui.menu_cursor - 1U) : 5U;
+          ui.menu_cursor = (ui.menu_cursor > 0U) ? (uint8_t)(ui.menu_cursor - 1U) : 6U;
           ui.panel_dirty = 1U;
         }
         if ((edges & KEY_DOWN_BIT) != 0U) {
-          ui.menu_cursor = (uint8_t)((ui.menu_cursor + 1U) % 6U);
+          ui.menu_cursor = (uint8_t)((ui.menu_cursor + 1U) % 7U);
           ui.panel_dirty = 1U;
         }
         if ((edges & KEY_LEFT_BIT) != 0U) {
@@ -322,6 +373,24 @@ int main(void) {
         }
         if ((edges & KEY_ENC_BIT) != 0U) {
           handle_menu_action(&ui, 0, 1U, &save_pending, &save_due_ms, now);
+        }
+      } else if (ui.view_mode == UI_VIEW_USB) {
+        if ((edges & KEY_UP_BIT) != 0U) {
+          ui.usb_cursor = (ui.usb_cursor > 0U) ? (uint8_t)(ui.usb_cursor - 1U) : 2U;
+          ui.panel_dirty = 1U;
+        }
+        if ((edges & KEY_DOWN_BIT) != 0U) {
+          ui.usb_cursor = (uint8_t)((ui.usb_cursor + 1U) % 3U);
+          ui.panel_dirty = 1U;
+        }
+        if ((edges & KEY_LEFT_BIT) != 0U) {
+          handle_usb_action(&ui, -1, 0U, &save_pending, &save_due_ms, now);
+        }
+        if ((edges & KEY_RIGHT_BIT) != 0U) {
+          handle_usb_action(&ui, 1, 0U, &save_pending, &save_due_ms, now);
+        }
+        if ((edges & KEY_ENC_BIT) != 0U) {
+          handle_usb_action(&ui, 0, 1U, &save_pending, &save_due_ms, now);
         }
       } else if (ui.view_mode == UI_VIEW_PULSER) {
         if ((edges & KEY_UP_BIT) != 0U) {
@@ -416,6 +485,12 @@ int main(void) {
                            ips_protocol_target_v_mv(), tel.vout_mv);
         }
 
+        if ((loop_count % 5U) == 0U) {
+          sw3518_poll();
+          if (ui.view_mode == UI_VIEW_USB) {
+            ui.panel_dirty = 1U;
+          }
+        }
         if ((loop_count % 10U) == 0U) {
           usart_puts("VIN=");
           usart_put_u32((uint32_t)(tel.vin_mv > 0L ? tel.vin_mv : 0L));
@@ -445,6 +520,10 @@ int main(void) {
       if ((save_pending != 0U) && (pulser_is_running() == 0U) &&
           (ips_protocol_output_on() == 0U) && ((int32_t)(now - save_due_ms) >= 0L)) {
         cfg.language = ui.language;
+        {
+          const sw3518_status_t *u = sw3518_status();
+          cfg.reserved0 = (uint16_t)(((uint16_t)(u->cfg_max_ma / 50U) << 8) | (uint16_t)(u->cfg_mode & 0xFFU));
+        }
         ips_protocol_export_settings(&cfg);
         pulser_export(&cfg);
         if (flash_store_save(&cfg) != 0U) {

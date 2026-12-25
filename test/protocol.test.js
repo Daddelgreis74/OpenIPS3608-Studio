@@ -299,4 +299,56 @@ console.log('Running FNIRSI IPS3608 Protocol Tests...');
   console.log('✓ Full 139-byte 0xFF layout (presets, limits vs maxLimits, buzzer/metering) verified');
 }
 
+// 15. Test SW3518S USB-A / USB-C Charger Protocol (OpenFW Registers 0xE4 / 0xE5)
+{
+  const q = IPS3608Protocol.queryUsbStatus();
+  assert.strictEqual(q[0], 0xF1);
+  assert.strictEqual(q[1], CmdType.READ);
+  assert.strictEqual(q[2], Register.USB_STATUS);
+  assert.strictEqual(q[3], 1);
+  assert.strictEqual(q[4], 0x00);
+
+  const cfg = IPS3608Protocol.setUsbConfig(2, 2000);
+  assert.strictEqual(cfg[1], CmdType.WRITE_BYTE);
+  assert.strictEqual(cfg[2], Register.USB_CTRL);
+  assert.strictEqual(cfg[3], 4);
+  assert.strictEqual(cfg[4], 0x00);
+  assert.strictEqual(cfg[5], 2);
+  assert.strictEqual(cfg[6] | (cfg[7] << 8), 2000);
+
+  const rst = IPS3608Protocol.resetUsbPd();
+  assert.strictEqual(rst[2], Register.USB_CTRL);
+  assert.strictEqual(rst[4], 0x01);
+
+  const data = new Uint8Array([
+    1,       // detected
+    0x03,    // portC + portA active
+    5,       // PD Fixed
+    3,       // PD v3
+    0x30, 0x2A, // 10800 mV
+    0xB8, 0x0B, // 3000 mA -> wait 1000 mA = 0x03E8 -> let's use 0xE8, 0x03 = 1000 mA
+    0xF4, 0x01, // 500 mA
+    3,       // mode PD12
+    0xD0, 0x07, // 2000 mA max
+    0x18     // icVersion
+  ]);
+  // Adjust USB-C current bytes to 1000 mA cleanly
+  data[6] = 0xE8;
+  data[7] = 0x03;
+  const decoded = IPS3608Protocol.decodeTelemetry({ register: Register.USB_STATUS, data });
+  assert.strictEqual(decoded.usbCharger.detected, true);
+  assert.strictEqual(decoded.usbCharger.portC, true);
+  assert.strictEqual(decoded.usbCharger.portA, true);
+  assert.strictEqual(decoded.usbCharger.protocolName, 'PD Fixed');
+  assert.strictEqual(decoded.usbCharger.pdVersion, 3);
+  assert.strictEqual(Math.round(decoded.usbCharger.voltage * 10), 108);
+  assert.strictEqual(Math.round(decoded.usbCharger.currentC * 10), 10);
+  assert.strictEqual(Math.round(decoded.usbCharger.currentA * 10), 5);
+  assert.strictEqual(Math.round(decoded.usbCharger.power * 10), 162);
+  assert.strictEqual(decoded.usbCharger.mode, 3);
+  assert.strictEqual(decoded.usbCharger.maxCurrentMa, 2000);
+  assert.strictEqual(decoded.usbCharger.icVersion, 0x18);
+  console.log('✓ SW3518S USB-A/C charger frames & telemetry decoding verified');
+}
+
 console.log('\nAll protocol tests passed cleanly!');
