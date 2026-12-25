@@ -94,8 +94,11 @@ static void ui_str_copy(char *dst, const char *src, uint8_t max_len) {
 static void ui_reset_caches(void) {
   g_prev_vin_str[0] = '\0';
   g_prev_link = 0xFFU;
-  g_prev_v_str[0] = '\0';
-  g_prev_i_str[0] = '\0';
+  for (uint8_t i = 0U; i < 8U; i++) {
+    g_prev_v_str[i] = '\0';
+    g_prev_i_str[i] = '\0';
+    g_prev_usb_v_str[i] = '\0';
+  }
   g_prev_bar_v = 0xFFFFU;
   g_prev_bar_i = 0xFFFFU;
   g_prev_p_str[0] = '\0';
@@ -113,7 +116,6 @@ static void ui_reset_caches(void) {
 
   g_prev_usb_proto_hash = 0xFFU;
   g_prev_usb_psu_badge = 0xFFU;
-  g_prev_usb_v_str[0] = '\0';
   g_prev_usb_bar_v = 0xFFFFU;
   g_prev_usb_p_str[0] = '\0';
   g_prev_usb_vin_str[0] = '\0';
@@ -278,10 +280,11 @@ static const char *prot_name(uint8_t code) {
 static void draw_big_diff(uint16_t x, uint16_t y, const char *cur, char *prev,
                           uint16_t fg, uint16_t bg) {
   uint16_t cx = x;
+  uint8_t force = (prev[0] == '\0') ? 1U : 0U;
   for (uint8_t i = 0U; i < 5U; i++) {
     char c = cur[i];
     uint16_t adv = (c == '.') ? 8U : 24U;
-    if (prev[i] != c) {
+    if ((force != 0U) || (prev[i] != c)) {
       lcd_draw_big_char(cx, y, c, fg, bg);
       prev[i] = c;
     }
